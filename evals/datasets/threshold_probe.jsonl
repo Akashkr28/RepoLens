@@ -1,0 +1,48 @@
+{"question": "How do I enable CORS?", "answerable": true, "kind": "answerable"}
+{"question": "How do I declare an optional query parameter?", "answerable": true, "kind": "answerable"}
+{"question": "What does jsonable_encoder do?", "answerable": true, "kind": "answerable"}
+{"question": "How do I run code after returning a response?", "answerable": true, "kind": "answerable"}
+{"question": "How do I return a custom status code?", "answerable": true, "kind": "answerable"}
+{"question": "How do I upload a file?", "answerable": true, "kind": "answerable"}
+{"question": "What is the difference between Depends and Security?", "answerable": true, "kind": "answerable"}
+{"question": "How do I split my app into multiple files?", "answerable": true, "kind": "answerable"}
+{"question": "How do I test an endpoint?", "answerable": true, "kind": "answerable"}
+{"question": "How does FastAPI build the OpenAPI schema?", "answerable": true, "kind": "answerable"}
+{"question": "How do I replace a dependency in tests?", "answerable": true, "kind": "answerable"}
+{"question": "How do I use WebSockets?", "answerable": true, "kind": "answerable"}
+{"question": "How do I read settings from environment variables?", "answerable": true, "kind": "answerable"}
+{"question": "How do I deploy with Docker?", "answerable": true, "kind": "answerable"}
+{"question": "How do I change the response for validation errors?", "answerable": true, "kind": "answerable"}
+{"question": "Where are path operation functions actually called?", "answerable": true, "kind": "answerable"}
+{"question": "How do I hide an endpoint from the docs?", "answerable": true, "kind": "answerable"}
+{"question": "Can I use dataclasses instead of Pydantic models?", "answerable": true, "kind": "answerable"}
+{"question": "How do I set a cookie?", "answerable": true, "kind": "answerable"}
+{"question": "Should I use def or async def?", "answerable": true, "kind": "answerable"}
+{"question": "What does get_flat_dependant do?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I serve static files?", "answerable": true, "kind": "answerable"}
+{"question": "How do I stream server-sent events?", "answerable": true, "kind": "answerable"}
+{"question": "How do I run startup and shutdown code?", "answerable": true, "kind": "answerable"}
+{"question": "What is the capital of France?", "answerable": false, "kind": "off_topic"}
+{"question": "How do I bake sourdough bread?", "answerable": false, "kind": "off_topic"}
+{"question": "Who won the 2022 World Cup?", "answerable": false, "kind": "off_topic"}
+{"question": "How do I center a div in CSS?", "answerable": false, "kind": "off_topic"}
+{"question": "Write a haiku about autumn", "answerable": false, "kind": "off_topic"}
+{"question": "What is the boiling point of water at altitude?", "answerable": false, "kind": "off_topic"}
+{"question": "How do I sort a linked list in Rust?", "answerable": false, "kind": "off_topic"}
+{"question": "What are the symptoms of the flu?", "answerable": false, "kind": "off_topic"}
+{"question": "How do I configure Django's admin site?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I define a Celery beat schedule?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I create a Flask blueprint?", "answerable": false, "kind": "near_topic"}
+{"question": "What is FastAPI's built-in ORM called?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I enable the built-in rate limiter in FastAPI?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I write a Kafka consumer in FastAPI?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I configure Redis caching with the cache decorator?", "answerable": false, "kind": "near_topic"}
+{"question": "Which FastAPI version dropped support for Python 3.8?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I use FastAPI with Terraform on Azure?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I send email with FastAPI's mail module?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I create database migrations with Alembic autogenerate?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I configure Express.js middleware?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I generate a Swift client with gRPC?", "answerable": false, "kind": "near_topic"}
+{"question": "What does the fastapi.scheduler module do?", "answerable": false, "kind": "near_topic"}
+{"question": "How many people work at the company behind FastAPI?", "answerable": false, "kind": "near_topic"}
+{"question": "How do I set the Kubernetes liveness probe port in Helm?", "answerable": false, "kind": "near_topic"}

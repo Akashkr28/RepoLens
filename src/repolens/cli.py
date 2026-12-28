@@ -12,8 +12,7 @@ from repolens.embedder import BgeEmbedder
 from repolens.ingest.clone import GitError, fetch_commit, parse_github_url, resolve_ref
 from repolens.ingest.pipeline import chunk_files, load_files
 from repolens.ingest.sync import sync_chunks
-from repolens.retrieval.reranker import CrossEncoderReranker
-from repolens.retrieval.retriever import Retriever
+from repolens.retrieval.build import build_retriever
 from repolens.store import ChunkStore, ModelMismatchError, collection_name
 
 
@@ -50,19 +49,7 @@ def ingest(corpus: Corpus, settings: Settings, rebuild: bool) -> None:
 
 
 def search(corpus: Corpus, settings: Settings, query: str, mode: RetrievalMode) -> None:
-    store = ChunkStore(
-        QdrantClient(url=settings.qdrant_url, timeout=60),
-        collection_name(parse_github_url(corpus.repo)),
-    )
-    retriever = Retriever(
-        store,
-        BgeEmbedder(settings.embed_model, settings.embed_revision),
-        CrossEncoderReranker(settings.rerank_model, settings.rerank_revision)
-        if mode is RetrievalMode.HYBRID_RERANK
-        else None,
-        settings.retrieval_candidates,
-        settings.rrf_k,
-    )
+    retriever = build_retriever(settings, parse_github_url(corpus.repo), mode)
     for rank, hit in enumerate(retriever.search(query, mode, settings.retrieval_top_k).hits, 1):
         chunk = hit.chunk
         name = chunk.symbol or " > ".join(chunk.heading_path) or "(module level)"

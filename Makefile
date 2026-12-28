@@ -1,4 +1,4 @@
-.PHONY: up lint test test-integration ingest
+.PHONY: up lint test test-integration test-live ingest serve
 
 up:
 	docker compose up -d --wait
@@ -13,5 +13,12 @@ test:
 test-integration: up
 	uv run pytest -m integration
 
+# Calls the real API of the provider set in .env. Claude calls cost a little.
+test-live: up
+	uv run pytest -m live
+
 ingest: up
 	uv run repolens ingest --corpus corpora/fastapi.toml
+
+serve: up
+	uv run uvicorn --factory repolens.api.app:create_app --port 8000

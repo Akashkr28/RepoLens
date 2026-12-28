@@ -3,8 +3,9 @@
 import tomllib
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +32,31 @@ class Settings(BaseSettings):
     rrf_k: int = Field(default=60, ge=1)
     rerank_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     rerank_revision: str = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
+
+    # Claude is the default. Gemini is for development; don't mix the two in one eval.
+    llm_provider: Literal["anthropic", "gemini"] = "anthropic"
+    # Keys are named as in the providers' docs, without our prefix.
+    anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
+    gemini_api_key: SecretStr | None = Field(default=None, validation_alias="GEMINI_API_KEY")
+    repo: str = "fastapi/fastapi"
+    answer_model: str = "claude-sonnet-5-6"
+    answer_effort: Literal["low", "medium", "high"] = "low"
+    # Includes the model's thinking, which can't be turned off.
+    answer_max_tokens: int = Field(default=8000, ge=1000)
+    rewrite_model: str = "claude-haiku-5-5"
+    gemini_answer_model: str = "gemini-3.5-flash-lite"
+    gemini_rewrite_model: str = "gemini-3.5-flash-lite"
+    # Below this reranker score, the question is refused without calling the model.
+    # Provisional: to be tuned on the Phase 4 development set with evals/tune_threshold.py.
+    min_evidence_score: float = -3.0
+
+    @property
+    def active_answer_model(self) -> str:
+        return self.gemini_answer_model if self.llm_provider == "gemini" else self.answer_model
+
+    @property
+    def active_rewrite_model(self) -> str:
+        return self.gemini_rewrite_model if self.llm_provider == "gemini" else self.rewrite_model
 
 
 class Corpus(BaseModel):

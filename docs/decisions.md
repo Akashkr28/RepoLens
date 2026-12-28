@@ -109,3 +109,69 @@ Each entry gives the choice, the alternative and the trade-off.
 - **Choice:** prefix queries, not documents, with the instruction from the model card.
 - **Alternative:** no instruction, which the card says costs v1.5 only a little quality.
 - **Trade-off:** a few more tokens per query. To be checked on the dev set in Phase 4.
+
+## Phase 3: Answers with citations
+
+### 18. Our own citation markers, not Anthropic's citations feature
+- **Choice:** the model writes `[c3]`, and code checks each ID against the retrieved chunks.
+- **Alternative:** the API's built-in citations, which return the quoted text.
+- **Trade-off:** we depend on the model following a format. In return the check is ours, works with
+  any model, and maps directly to a file and line range. It proves that a cited source was
+  retrieved, not that it supports the claim; the Phase 4 faithfulness score covers that.
+
+### 19. Citations are checked while streaming
+- **Choice:** hold back text that could be the start of a marker until it is complete and checked.
+- **Alternative:** check after generation and send a corrected answer.
+- **Trade-off:** a few characters arrive slightly late. Users never see an invalid citation.
+
+### 20. Two ways to refuse
+- **Choice:** refuse before calling the model if the best reranker score is below a threshold. Above
+  it, the prompt tells the model to refuse when the sources don't hold the answer.
+- **Alternative:** only one of the two.
+- **Trade-off:** two paths to test. The score alone can't do it: on 48 trial questions, answerable
+  and unanswerable scores overlapped. The threshold is therefore low, to avoid wrong refusals.
+
+### 21. Provisional threshold of -3
+- **Choice:** -3 refused 0 of 23 answerable and 11 of 25 unanswerable trial questions.
+- **Alternative:** 0 would refuse 17 unanswerable ones, but also 2 answerable ones.
+- **Trade-off:** more questions reach the model and cost money. The trial questions in
+  `evals/datasets/threshold_probe.jsonl` were drafted by Claude and are not the golden dataset. The
+  value must be tuned again on the Phase 4 development split.
+
+### 22. Defences against prompt injection
+- **Choice:** retrieved text goes only in the user message, inside a tag with a random name. The
+  system prompt calls it data. The model has no tools, and code checks its citations.
+- **Alternative:** escape or filter suspicious text.
+- **Trade-off:** none of this forces a model to ignore planted text, so a wrong answer is still
+  possible. The damage is limited to that answer. Escaping would change the code being quoted.
+
+### 23. A failed rewrite falls back to the original question
+- **Choice:** search with the user's own words if rewriting fails or returns something unusable.
+- **Alternative:** return an error.
+- **Trade-off:** a follow-up may retrieve worse sources, but still gets an answer.
+
+### 24. Low effort for answers
+- **Choice:** `low` effort, set in the config.
+- **Alternative:** the model's default, `medium`.
+- **Trade-off:** possibly less thorough answers. Sonnet 5.6 always thinks before it writes, which
+  delays the first token. To be compared on the development split in Phase 4.
+
+### 25. No fallback model
+- **Choice:** if the model declines a question, report an error.
+- **Alternative:** the API's server-side fallback, which retries on another model.
+- **Trade-off:** a rare declined question gets no answer. Every eval score belongs to exactly one
+  model.
+
+### 26. The API key must be set explicitly
+- **Choice:** without `ANTHROPIC_API_KEY`, answering fails with a clear message.
+- **Alternative:** let the SDK look for other credentials on the machine.
+- **Trade-off:** one more setup step. It can't silently bill an account that wasn't meant for this.
+
+### 27. Gemini as a second provider, for development
+- **Choice:** one more class behind the same `LLM` interface, selected by `REPOLENS_LLM_PROVIDER`.
+  Claude stays the default. It uses Google's Interactions API with `store=False`, because
+  `generate_content` is now marked as legacy.
+- **Alternative:** wait for a Claude key, or use a library that wraps many providers.
+- **Trade-off:** a second SDK to maintain, and it exports the errors we need only from a private
+  module. The free tier also lets Google use the data, so it is not for private repos. Each answer's
+  metrics name the model, and final eval scores must all come from one model.
