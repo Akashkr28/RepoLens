@@ -7,11 +7,13 @@ from pathlib import Path
 
 from qdrant_client import QdrantClient
 
-from repolens.config import Corpus, Settings, load_corpus
+from repolens.config import Corpus, RetrievalMode, Settings, load_corpus
 from repolens.embedder import BgeEmbedder
 from repolens.ingest.clone import GitError, fetch_commit, parse_github_url, resolve_ref
 from repolens.ingest.pipeline import chunk_files, load_files
 from repolens.ingest.sync import sync_chunks
+from repolens.retrieval.reranker import CrossEncoderReranker
+from repolens.retrieval.retriever import Retriever
 from repolens.store import ChunkStore, ModelMismatchError, collection_name
 
 
@@ -41,9 +43,30 @@ def ingest(corpus: Corpus, settings: Settings, rebuild: bool) -> None:
     )
     print(
         f"Embedded {result.embedded}, metadata updated {result.metadata_updated}, "
-        f"unchanged {result.unchanged}, deleted {result.deleted}"
+        f"unchanged {result.unchanged}, deleted {result.deleted}, "
+        f"BM25 rewritten {result.bm25_rewritten}"
     )
     print(f"Index holds {store.count()} chunks. Took {time.perf_counter() - started:.1f}s")
+
+
+def search(corpus: Corpus, settings: Settings, query: str, mode: RetrievalMode) -> None:
+    store = ChunkStore(
+        QdrantClient(url=settings.qdrant_url, timeout=60),
+        collection_name(parse_github_url(corpus.repo)),
+    )
+    retriever = Retriever(
+        store,
+        BgeEmbedder(settings.embed_model, settings.embed_revision),
+        CrossEncoderReranker(settings.rerank_model, settings.rerank_revision)
+        if mode is RetrievalMode.HYBRID_RERANK
+        else None,
+        settings.retrieval_candidates,
+        settings.rrf_k,
+    )
+    for rank, hit in enumerate(retriever.search(query, mode, settings.retrieval_top_k).hits, 1):
+        chunk = hit.chunk
+        name = chunk.symbol or " > ".join(chunk.heading_path) or "(module level)"
+        print(f"{rank}. {hit.score:8.4f}  {chunk.path}:{chunk.start_line}-{chunk.end_line}  {name}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -55,15 +78,25 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--corpus", type=Path, help="TOML file with repo, sha and filters")
     command.add_argument("--ref", help="branch, tag or full SHA (default: corpus SHA or HEAD)")
     command.add_argument("--rebuild", action="store_true", help="delete the index and start over")
+
+    command = commands.add_parser("search", help="show the chunks found for a query")
+    command.add_argument("query")
+    command.add_argument("--corpus", type=Path, default=Path("corpora/fastapi.toml"))
+    command.add_argument("--url", help="search this indexed repo instead of the corpus")
+    command.add_argument("--mode", type=RetrievalMode, choices=list(RetrievalMode))
     return parser
 
 
 def main() -> None:
     args = build_parser().parse_args()
     try:
-        corpus = load_corpus(args.corpus) if args.corpus else Corpus(repo=args.url)
+        settings = Settings()
+        corpus = Corpus(repo=args.url) if args.url else load_corpus(args.corpus)
+        if args.command == "search":
+            search(corpus, settings, args.query, args.mode or settings.retrieval_mode)
+            return
         if args.ref:
             corpus = corpus.model_copy(update={"sha": args.ref})
-        ingest(corpus, Settings(), args.rebuild)
+        ingest(corpus, settings, args.rebuild)
     except (GitError, ModelMismatchError, OSError, ValueError) as error:
         sys.exit(f"error: {error}")

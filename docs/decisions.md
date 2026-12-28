@@ -64,3 +64,48 @@ Each entry gives the choice, the alternative and the trade-off.
 - **Alternative:** any git URL.
 - **Trade-off:** no GitLab or Bitbucket. Citations are GitHub permalinks, and one strict URL pattern
   rules out git's riskier transports.
+
+## Phase 2: Hybrid retrieval
+
+### 11. BM25 weights computed by us, IDF by Qdrant
+- **Choice:** store each term's length-normalised weight as a sparse vector, and use Qdrant's IDF
+  modifier at query time.
+- **Alternative:** Qdrant's built-in BM25 model, or a separate search engine.
+- **Trade-off:** we own the formula and must test it. In return we control the tokenizer, and IDF
+  stays correct as chunks change. An integration test checks scores against a textbook BM25.
+
+### 12. Identifiers are indexed whole and in parts
+- **Choice:** `HTTPException` yields `httpexception`, `http` and `exception`. Dotted paths also keep
+  the full path as a term.
+- **Alternative:** keep only whole names, or only parts.
+- **Trade-off:** longer term lists. Exact names score highest, and "response model" still finds
+  `response_model`. There is no stemming, so "dependency" doesn't match "dependencies" in BM25; dense
+  search has to cover that.
+
+### 13. Average chunk length is frozen until it drifts 10%
+- **Choice:** save the average with the index, and rewrite all BM25 vectors only past that drift.
+- **Alternative:** recompute after every change.
+- **Trade-off:** scores can be slightly off between rewrites. Otherwise any edit would rewrite the
+  whole index, because every BM25 weight depends on the average.
+
+### 14. Terms are hashed to 32-bit numbers
+- **Choice:** hash each term to its sparse vector index.
+- **Alternative:** store a vocabulary that maps terms to numbers.
+- **Trade-off:** two terms could in theory collide. There is no vocabulary to keep in sync.
+
+### 15. Fuse by rank, not by score
+- **Choice:** Reciprocal Rank Fusion with k=60, written by us.
+- **Alternative:** a weighted sum of normalised scores.
+- **Trade-off:** RRF ignores how far apart two scores are. But cosine and BM25 scores are on
+  different scales, and a weighted sum would need tuning.
+
+### 16. The two searches overlap by using a thread
+- **Choice:** BM25 runs on a worker thread while the caller embeds the query and searches dense.
+- **Alternative:** async code throughout.
+- **Trade-off:** the pool size caps parallel BM25 searches. Embedding and reranking are CPU-bound, so
+  they would need threads under async anyway.
+
+### 17. Query instruction for BGE
+- **Choice:** prefix queries, not documents, with the instruction from the model card.
+- **Alternative:** no instruction, which the card says costs v1.5 only a little quality.
+- **Trade-off:** a few more tokens per query. To be checked on the dev set in Phase 4.

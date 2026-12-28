@@ -1,9 +1,10 @@
 import pytest
+from qdrant_client import models
 
 from repolens.ingest.chunker import chunk_file
 from repolens.ingest.sync import SyncResult, sync_chunks
 from repolens.models import SourceFile
-from repolens.store import DENSE, ModelMismatchError
+from repolens.store import BM25, DENSE, ModelMismatchError
 
 OLD, NEW = "a" * 40, "b" * 40
 FILES = {"a.py": "def f(): ...\ndef g(): ...", "b.md": "# B\ntext"}
@@ -90,3 +91,56 @@ def test_changing_the_model_needs_a_rebuild(sync, store):
         store.prepare("other@1", 4)
     store.prepare("other@1", 4, rebuild=True)
     assert store.count() == 0
+
+
+def vectors(client):
+    return {p.id: p.vector for p in client.scroll("test", with_vectors=True)[0]}
+
+
+def test_every_chunk_has_both_vectors(sync, client):
+    sync(FILES)
+    assert all(set(v) == {DENSE, BM25} for v in vectors(client).values())
+
+
+def test_small_length_drift_keeps_bm25_vectors(sync, store):
+    sync(FILES)
+    saved = store.metadata()["bm25_avg_len"]
+    assert sync(FILES | {"a.py": "def f(): ...\ndef h(): ..."}).bm25_rewritten == 0
+    assert store.metadata()["bm25_avg_len"] == saved
+
+
+def test_large_length_drift_rewrites_bm25_but_not_dense(sync, client, embedder):
+    sync(FILES)
+    before = vectors(client)
+    result = sync(FILES | {"c.md": "# C\n" + "many more words here " * 20})
+    after = vectors(client)
+    assert result.bm25_rewritten == 3 and len(embedder.embedded) == 1
+    assert all(after[i][DENSE] == before[i][DENSE] for i in before)
+    assert all(after[i][BM25].values != before[i][BM25].values for i in before)
+
+
+def test_new_bm25_version_rewrites_vectors(sync, store):
+    sync(FILES)
+    store.save_metadata({"bm25_version": 0})
+    assert sync(FILES).bm25_rewritten == 3
+    assert sync(FILES).bm25_rewritten == 0
+
+
+def test_phase_1_index_is_upgraded_without_embedding(store, client, embedder, counter):
+    chunks = chunk_file(SourceFile("a.py", FILES["a.py"]), "o/r", OLD, 100, counter)
+    client.create_collection(
+        "test",
+        vectors_config={DENSE: models.VectorParams(size=4, distance=models.Distance.COSINE)},
+        metadata={"embed_model": embedder.name},
+    )
+    points = [
+        models.PointStruct(id=c.id, vector={DENSE: [1, 2, 3, 4]}, payload=c.model_dump())
+        for c in chunks
+    ]
+    client.upsert("test", points)
+
+    store.prepare(embedder.name, embedder.dimension)
+    result = sync_chunks(chunks, store, embedder)
+
+    assert (result.embedded, result.bm25_rewritten) == (0, 2)
+    assert all(set(v) == {DENSE, BM25} for v in vectors(client).values())

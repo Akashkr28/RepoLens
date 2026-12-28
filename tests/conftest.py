@@ -24,6 +24,9 @@ class FakeEmbedder:
         self.embedded += texts
         return [[b + 1.0 for b in hashlib.sha256(t.encode()).digest()[:4]] for t in texts]
 
+    def embed_query(self, query):
+        return self.embed_documents([query])[0]
+
 
 @pytest.fixture
 def counter():

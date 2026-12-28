@@ -50,5 +50,11 @@ class Chunk(BaseModel):
         return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{self.content_hash}:{self.occurrence}"))
 
 
+@dataclass(frozen=True)
+class ScoredChunk:
+    chunk: Chunk
+    score: float
+
+
 def hash_content(embed_text: str) -> str:
     return hashlib.sha256(embed_text.encode()).hexdigest()
