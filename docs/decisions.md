@@ -175,3 +175,72 @@ Each entry gives the choice, the alternative and the trade-off.
 - **Trade-off:** a second SDK to maintain, and it exports the errors we need only from a private
   module. The free tier also lets Google use the data, so it is not for private repos. Each answer's
   metrics name the model, and final eval scores must all come from one model.
+
+## Phase 4: Evals
+
+### 28. A match means overlapping lines, not the same chunk
+- **Choice:** the dataset stores file and line ranges. A chunk matches if at least half of the
+  shorter range overlaps.
+- **Alternative:** store the expected chunk IDs.
+- **Trade-off:** the 50% rule is a judgement call. In return, the dataset survives changes to the
+  chunker, so chunking strategies can be compared.
+
+### 29. Multi-part evidence and alternatives
+- **Choice:** a question can need several ranges, and each range can list alternatives that are just
+  as good.
+- **Alternative:** one range per question.
+- **Trade-off:** more to review. Alternatives were added after seeing correct chunks counted as
+  misses. Any passage we haven't listed still counts as a miss, so recall is understated.
+
+### 30. nDCG counts each piece of evidence once
+- **Choice:** a chunk gains only if it finds evidence that no earlier chunk found.
+- **Alternative:** count every matching chunk.
+- **Trade-off:** differs from the simplest textbook form. Otherwise a long function split into three
+  chunks would score three times.
+
+### 31. The test split is locked in code
+- **Choice:** test scores can't be computed until every test question is marked as verified. Reports
+  on unverified questions carry a "Draft" banner.
+- **Alternative:** rely on discipline.
+- **Trade-off:** no early look at test numbers, which is the point.
+
+### 32. The judge is a different, stronger model
+- **Choice:** Opus judges Sonnet, and Gemini Flash judges Flash-Lite. The judge sees a written
+  rubric, the sources, the reference answer and a 0 to 2 scale.
+- **Alternative:** let the answering model grade itself.
+- **Trade-off:** costs more. Models tend to favour their own answers. The judge is itself checked
+  against 15 answers scored by a person, who doesn't see the judge's scores first.
+
+### 33. Refusals are scored in code
+- **Choice:** refusing an answerable question gives 0 for correctness, without calling the judge.
+  Refusal accuracy on unanswerable questions is a separate metric.
+- **Alternative:** let the judge score refusals.
+- **Trade-off:** none found. It is cheaper and can't vary.
+
+### 34. The CI gate uses the development split
+- **Choice:** gate on the 17 answerable development questions. One lost question is 5.9 points, so
+  any single loss fails the build.
+- **Alternative:** gate on all 50, where one question is 2 points.
+- **Trade-off:** a strict and coarse gate. Using test questions would mean changing the code until
+  they pass, which is tuning on the test split. Retrieval gives the same result on every run, and
+  scored the same on a Mac and in a Linux container, so strictness doesn't cause random failures.
+
+### 35. Model replies are cached in SQLite
+- **Choice:** store each answer and verdict under a hash of everything that can affect it.
+- **Alternative:** repeat all calls on every run.
+- **Trade-off:** a cached reply hides the randomness between runs. In return, a run stopped by a
+  quota resumes, and nothing is paid for twice.
+
+### 36. Retrieval settings unchanged after the development runs
+- **Choice:** keep hybrid search with plain reranking, and the evidence threshold of -3.
+- **Alternative:** switch to one of the variants tried on the development split. The best, fusing the
+  reranker's order with the hybrid order, found all evidence for 14 of 17 questions instead of 11.
+- **Trade-off:** may leave quality unused. But seven variants were tried on 17 unreviewed questions,
+  so a gap of three can be luck. The reranker does push down code chunks, which fits its training on
+  web passages. To be settled once the questions are verified.
+
+### 37. A refusal can come first or last
+- **Choice:** an answer counts as a refusal if it starts or ends with the refusal sentence.
+- **Alternative:** only accept the sentence on its own, as the prompt demands.
+- **Trade-off:** an answer that is partly useful but ends with the sentence loses its citations. The
+  first development run had a refusal that explained itself first and was counted as an answer.

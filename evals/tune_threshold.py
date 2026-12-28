@@ -1,9 +1,8 @@
 """Show how each evidence threshold would split answerable from unanswerable questions.
 
-    uv run python evals/tune_threshold.py evals/datasets/threshold_probe.jsonl
+    uv run python evals/tune_threshold.py evals/datasets/golden.jsonl
 
-Each input line needs "question" and "answerable". Use it on development questions only, never on
-the test split.
+Questions in the test split are left out, so the threshold is never tuned on them.
 """
 
 import json
@@ -20,6 +19,9 @@ def main(path: Path) -> None:
     mode = RetrievalMode.HYBRID_RERANK
     retriever = build_retriever(settings, settings.repo, mode)
     rows = [json.loads(line) for line in path.read_text().splitlines()]
+    rows = [row for row in rows if row.get("split") != "test"]
+    for row in rows:
+        row.setdefault("answerable", row.get("type") != "unanswerable")
     for row in rows:
         score = evidence_score(retriever.search(row["question"], mode))
         row["score"] = float("-inf") if score is None else score

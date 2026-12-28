@@ -86,7 +86,7 @@ def test_output_limit_is_not_a_finished_answer():
     [
         ([text("half")], "cut off"),
         ([completed("failed")], "failed"),
-        ([text("half"), Obj(event_type="error")], "error"),
+        ([text("half"), Obj(event_type="error", error="why")], "error"),
         (status_error(401), "key was rejected"),
         (status_error(400, "API key not valid"), "key was rejected"),
         (status_error(429), "quota"),

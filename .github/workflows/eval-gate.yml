@@ -1,0 +1,36 @@
+name: Retrieval gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  recall:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.21.0
+        ports:
+          - 6333:6333
+    env:
+      HF_HOME: ${{ github.workspace }}/.hf
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/cache@v6.1.0
+        with:
+          path: .hf
+          # The model revisions are pinned in config.py.
+          key: models-${{ hashFiles('src/repolens/config.py') }}
+      - run: uv sync --locked
+      - name: Index the corpus
+        run: uv run repolens ingest --corpus corpora/fastapi.toml
+      - name: Compare Recall@5 with the baseline
+        run: uv run python -m repolens.evals gate

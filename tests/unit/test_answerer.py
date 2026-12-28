@@ -109,7 +109,10 @@ def test_nothing_retrieved_is_a_refusal(ask):
     assert only(ask(FakeLLM(), texts=()), "refusal")["closest_files"] == []
 
 
-@pytest.mark.parametrize("reply", [REFUSAL, REFUSAL.replace("'", "\u2019")])
+@pytest.mark.parametrize(
+    "reply",
+    [REFUSAL, REFUSAL.replace("'", "\u2019"), f"The sources only cover X [c1].\n\n{REFUSAL}"],
+)
 def test_model_can_also_refuse(ask, reply):
     events = ask(FakeLLM(reply))
     assert only(events, "refusal")["reason"] == "not_in_sources"

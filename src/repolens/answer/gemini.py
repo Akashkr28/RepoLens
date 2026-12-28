@@ -1,5 +1,6 @@
 """Google Gemini behind the same interface as Claude, for development on its free tier."""
 
+import logging
 from collections.abc import AsyncIterator
 
 from google import genai
@@ -9,6 +10,8 @@ from google import genai
 from google.genai._interactions import APIConnectionError, APIError, APIStatusError
 
 from repolens.answer.llm import LLMEnd, LLMError, LLMRequest
+
+logger = logging.getLogger(__name__)
 
 
 class GeminiLLM:
@@ -38,6 +41,8 @@ class GeminiLLM:
                 elif event.event_type == "interaction.completed":
                     end = _to_end(event.interaction)
                 elif event.event_type == "error":
+                    # Logged, not shown: provider messages can hold account details.
+                    logger.warning("Gemini stream error: %s", event.error)
                     raise LLMError("The model API returned an error while answering.")
         except APIStatusError as error:
             raise LLMError(_describe(error)) from error

@@ -1,4 +1,4 @@
-.PHONY: up lint test test-integration test-live ingest serve
+.PHONY: up lint test test-integration test-live ingest serve review eval eval-test eval-retrieval gate baseline
 
 up:
 	docker compose up -d --wait
@@ -22,3 +22,25 @@ ingest: up
 
 serve: up
 	uv run uvicorn --factory repolens.api.app:create_app --port 8000
+
+# Verify the golden questions by hand
+review:
+	uv run python -m repolens.evals review
+
+# Development split: retrieval in all four modes, plus answers. Calls the LLM set in .env.
+eval: up
+	uv run python -m repolens.evals run
+
+# Test split. Refuses to run until every test question is verified.
+eval-test: up
+	uv run python -m repolens.evals run --split test
+
+# No API key needed
+eval-retrieval: up
+	uv run python -m repolens.evals run --answer-modes
+
+gate:
+	uv run python -m repolens.evals gate
+
+baseline:
+	uv run python -m repolens.evals gate --update

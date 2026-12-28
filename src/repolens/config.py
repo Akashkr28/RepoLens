@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     rewrite_model: str = "claude-haiku-5-5"
     gemini_answer_model: str = "gemini-3.5-flash-lite"
     gemini_rewrite_model: str = "gemini-3.5-flash-lite"
+
+    # The eval judge is a stronger model than the one it grades, not the same one, because a model
+    # tends to favour its own answers.
+    judge_model: str = "claude-opus-5-6"
+    gemini_judge_model: str = "gemini-3.8-flash"
+    eval_requests_per_minute: float = Field(default=10, gt=0)
+
     # Below this reranker score, the question is refused without calling the model.
     # Provisional: to be tuned on the Phase 4 development set with evals/tune_threshold.py.
     min_evidence_score: float = -3.0
@@ -57,6 +64,10 @@ class Settings(BaseSettings):
     @property
     def active_rewrite_model(self) -> str:
         return self.gemini_rewrite_model if self.llm_provider == "gemini" else self.rewrite_model
+
+    @property
+    def active_judge_model(self) -> str:
+        return self.gemini_judge_model if self.llm_provider == "gemini" else self.judge_model
 
 
 class Corpus(BaseModel):

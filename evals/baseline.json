@@ -1,0 +1,8 @@
+{
+  "recall@5": 0.6764705882352942,
+  "answerable_questions": 17,
+  "split": "dev",
+  "mode": "hybrid_rerank",
+  "dataset_fingerprint": "f1ef8c31d136da45",
+  "corpus_sha": "daed8bb9bb6b89cfff877aa7014fe82d6352add1"
+}

@@ -212,7 +212,10 @@ def _recent(history: list[Message]) -> list[Message]:
 
 
 def _says_not_found(answer: str) -> bool:
-    return answer.strip().replace("\u2019", "'").startswith(REFUSAL.rstrip("."))
+    """The model is told to reply with this sentence alone, but sometimes explains itself first."""
+    text = answer.strip().replace("\u2019", "'").rstrip(".")
+    sentence = REFUSAL.rstrip(".")
+    return text.startswith(sentence) or text.endswith(sentence)
 
 
 def _refusal(reason: str, result: RetrievalResult) -> Event:
