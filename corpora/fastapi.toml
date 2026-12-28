@@ -1,0 +1,7 @@
+# Release 0.169.1
+repo = "https://github.com/fastapi/fastapi"
+sha = "daed8bb9bb6b89cfff877aa7014fe82d6352add1"
+
+# "*" also matches "/", so "fastapi/*.py" covers every subfolder.
+include = ["docs/en/docs/*.md", "fastapi/*.py", "docs_src/*.py"]
+exclude = ["docs/en/docs/release-notes.md"]
