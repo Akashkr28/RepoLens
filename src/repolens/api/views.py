@@ -5,11 +5,12 @@ import json
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from repolens.answer.answerer import MAX_QUESTION_CHARS
 from repolens.answer.citations import permalink
+from repolens.api.limits import heavy, light
 from repolens.api.services import Services
 from repolens.ingest.clone import GitError, run_git
 from repolens.ingest.filters import decode_text
@@ -35,10 +36,11 @@ async def info(request: Request) -> dict[str, Any]:
         "commit_sha": _commit_sha(services),
         "mode": services.settings.retrieval_mode.value,
         "answer_model": services.settings.active_answer_model,
+        "demo": services.settings.demo_mode,
     }
 
 
-@router.post("/inspect")
+@router.post("/inspect", dependencies=[Depends(heavy)])
 async def inspect(body: InspectRequest, request: Request) -> dict[str, Any]:
     """The ranked results of every retrieval stage. Doesn't call the LLM."""
     services: Services = request.app.state.services
@@ -54,12 +56,13 @@ async def inspect(body: InspectRequest, request: Request) -> dict[str, Any]:
         "mode": settings.retrieval_mode.value,
         "top_k": settings.retrieval_top_k,
         "cache_hit": result.cache_hit,
+        "degraded": result.degraded,
         "timings_ms": result.timings_ms,
         "stages": {name: [_describe(hit) for hit in hits] for name, hits in stages.items()},
     }
 
 
-@router.get("/source")
+@router.get("/source", dependencies=[Depends(light)])
 async def source(
     request: Request,
     path: Annotated[str, Query(min_length=1, max_length=500)],

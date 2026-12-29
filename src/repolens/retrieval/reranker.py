@@ -22,3 +22,12 @@ class CrossEncoderReranker:
         """Return raw relevance scores. Higher is better; they are not probabilities."""
         pairs = [(query, text) for text in texts]
         return self._model.predict(pairs, batch_size=BATCH_SIZE, show_progress_bar=False).tolist()
+
+
+class MissingReranker:
+    """Stands in for a model that couldn't be loaded, so that the server can start without it."""
+
+    name = "missing"
+
+    def score(self, query: str, texts: list[str]) -> list[float]:
+        raise RuntimeError("The reranker model could not be loaded")

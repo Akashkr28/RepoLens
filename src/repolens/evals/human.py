@@ -4,6 +4,7 @@ import csv
 import random
 from collections.abc import Callable
 from pathlib import Path
+from typing import TypedDict
 
 from repolens.answer.citations import permalink
 from repolens.evals.dataset import Question
@@ -11,6 +12,12 @@ from repolens.evals.metrics import cohens_kappa
 from repolens.models import Chunk
 
 SCORES = ("faithfulness", "correctness")
+
+
+class Agreement(TypedDict):
+    count: int
+    exact_agreement: float
+    kappa: float | None
 
 
 def review_questions(
@@ -80,13 +87,13 @@ def export_for_scoring(answers: list[dict], folder: Path, count: int = 15) -> li
     return [a["id"] for a in sample]
 
 
-def agreement(answers: list[dict], scores: Path) -> dict[str, dict[str, float | int | None]]:
+def agreement(answers: list[dict], scores: Path) -> dict[str, Agreement]:
     """Compare the scores in the CSV with the judge's."""
     rows = [row for row in _read(scores) if all(row[s].strip() for s in SCORES)]
     if not rows:
         raise ValueError(f"No complete rows in {scores}")
     judged = {a["id"]: a for a in answers}
-    result = {}
+    result: dict[str, Agreement] = {}
     for name in SCORES:
         human = [int(row[name]) for row in rows]
         if not set(human) <= {0, 1, 2}:

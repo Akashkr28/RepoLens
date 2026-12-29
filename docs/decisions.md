@@ -342,3 +342,55 @@ Each entry gives the choice, the alternative and the trade-off.
 - **Alternative:** the newest Vite, which needs Node 22.12 or later.
 - **Trade-off:** one major version behind. It runs on the installed Node 22.11 and has no known
   vulnerabilities. Port 8000 is a common default and was already taken on the development machine.
+
+## Phase 7: Hardening and deployment
+
+### 53. Reserve the highest possible cost before each call
+- **Choice:** book the worst case first, then replace it with the real cost.
+- **Alternative:** add up costs afterwards and stop once the cap is passed.
+- **Trade-off:** the last part of the cap can go unused. Counting afterwards would let many
+  simultaneous requests overshoot it. If a call may have been billed but its cost is unknown, the full
+  reservation stays.
+
+### 54. Fall back without the reranker, but never in evals
+- **Choice:** if reranking fails, the server uses the fused results and says so in the response, the
+  logs and a counter. In the evals the same failure is an error.
+- **Alternative:** fail the request, or fall back everywhere.
+- **Trade-off:** some answers are based on a different ranking. In an eval, a silent fallback would
+  give scores for the wrong pipeline. Degraded results aren't cached.
+
+### 55. Retry reads, not writes
+- **Choice:** searches are tried up to three times with growing, slightly random waits, and only after
+  temporary errors. LLM calls use the retries of the SDKs.
+- **Alternative:** retry everything.
+- **Trade-off:** a failed ingestion stops, but running it again continues where it left off.
+
+### 56. Time limit on silence, not on the whole answer
+- **Choice:** give up when the model sends nothing for 60 seconds.
+- **Alternative:** one limit for the complete answer.
+- **Trade-off:** a slow but steady answer can take long; the token limit bounds it. Long answers
+  aren't cut off while they are still being written.
+
+### 57. Limits in memory, per server
+- **Choice:** a sliding window per client address, plus a cap on requests running at once.
+- **Alternative:** Redis, or limits in the proxy.
+- **Trade-off:** counts restart with the server, and several servers would each count alone. The cap
+  on running requests matters most: reranking uses the whole CPU, so queueing helps nobody.
+
+### 58. /health checks nothing, /ready checks everything
+- **Choice:** /health only shows that the process answers. /ready also checks the index and the key.
+- **Alternative:** one endpoint.
+- **Trade-off:** two endpoints to explain. If /health depended on Qdrant, an outage there would make
+  Docker restart a healthy app.
+
+### 59. One image for the API and the web app
+- **Choice:** FastAPI serves the built frontend, and the models are inside the image.
+- **Alternative:** nginx as a second container, and a model download at the first start.
+- **Trade-off:** an image of 2.7 GB. One container less, and starting doesn't depend on Hugging Face.
+
+### 60. Caddy in front of a public server
+- **Choice:** Caddy handles HTTPS and passes on the visitor's address. The app itself is only
+  reachable from the server.
+- **Alternative:** open the app's port directly.
+- **Trade-off:** one more container. The rate limit needs the real address, and Caddy replaces a
+  forged X-Forwarded-For header, which was tested.

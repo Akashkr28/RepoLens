@@ -1,12 +1,15 @@
 """Everything that talks to Qdrant. One collection per repo."""
 
+from collections.abc import Callable
 from itertools import batched
 
 import httpx
 from qdrant_client import QdrantClient, models
+from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
 from repolens.models import Chunk, ScoredChunk
 from repolens.retrieval.bm25 import SparseVector
+from repolens.retry import with_backoff
 
 DENSE = "dense"
 BM25 = "bm25"
@@ -17,7 +20,7 @@ class ModelMismatchError(RuntimeError):
     pass
 
 
-def connect(url: str) -> QdrantClient:
+def connect(url: str, timeout_seconds: int = 60) -> QdrantClient:
     """Open a client that reuses connections.
 
     For localhost the client library turns reuse off. Every search then opens a connection, and
@@ -25,11 +28,23 @@ def connect(url: str) -> QdrantClient:
     dropped after 2 seconds, before the server closes them.
     """
     limits = httpx.Limits(max_connections=100, max_keepalive_connections=32, keepalive_expiry=2)
-    return QdrantClient(url=url, timeout=60, limits=limits)
+    return QdrantClient(url=url, timeout=timeout_seconds, limits=limits)
 
 
 def collection_name(repo: str) -> str:
     return "repolens__" + repo.lower().replace("/", "__")
+
+
+def _is_temporary(error: Exception) -> bool:
+    """Connection problems and server errors. A wrong request would fail again."""
+    if isinstance(error, UnexpectedResponse):
+        return error.status_code is not None and error.status_code >= 500
+    return isinstance(error, ResponseHandlingException)
+
+
+def _retry[T](read: Callable[[], T]) -> T:
+    """Only for reads. Writes happen during ingestion, which can simply be run again."""
+    return with_backoff(read, _is_temporary)
 
 
 class ChunkStore:
@@ -65,7 +80,12 @@ class ChunkStore:
             self._add_bm25_vectors()
 
     def metadata(self) -> dict:
-        return self._client.get_collection(self._collection).config.metadata or {}
+        collection = _retry(lambda: self._client.get_collection(self._collection))
+        return collection.config.metadata or {}
+
+    def is_indexed(self) -> bool:
+        """True once a first sync has finished, also while a later one is running."""
+        return "bm25_avg_len" in self.metadata()
 
     def index_version(self) -> str | None:
         """Identifies the indexed content. None while a sync is changing it."""
@@ -131,8 +151,10 @@ class ChunkStore:
     def _search(
         self, query: list[float] | models.SparseVector, using: str, limit: int
     ) -> list[ScoredChunk]:
-        response = self._client.query_points(
-            self._collection, query=query, using=using, limit=limit, with_payload=True
+        response = _retry(
+            lambda: self._client.query_points(
+                self._collection, query=query, using=using, limit=limit, with_payload=True
+            )
         )
         return [
             ScoredChunk(Chunk.model_validate(point.payload), point.score)

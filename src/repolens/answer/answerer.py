@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
@@ -23,8 +23,7 @@ from repolens.config import Settings
 from repolens.models import Chunk
 from repolens.observability.timing import elapsed_ms, timed
 from repolens.observability.trace import Trace
-from repolens.retrieval.cache import CachedRetriever
-from repolens.retrieval.retriever import RetrievalResult, Retriever
+from repolens.retrieval.retriever import RetrievalResult, Searcher
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +34,7 @@ MAX_QUESTION_CHARS = 2000
 
 class Message(BaseModel):
     role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=20_000)
+    content: str = Field(min_length=1, max_length=8000)
 
 
 @dataclass(frozen=True)
@@ -47,7 +46,7 @@ class Event:
 class Answerer:
     def __init__(
         self,
-        retriever: Retriever | CachedRetriever,
+        retriever: Searcher,
         llm: LLM,
         settings: Settings,
         on_trace: Callable[[Trace], None] = lambda trace: None,
@@ -57,7 +56,7 @@ class Answerer:
         self._settings = settings
         self._on_trace = on_trace
 
-    async def answer(self, question: str, history: list[Message]) -> AsyncIterator[Event]:
+    async def answer(self, question: str, history: list[Message]) -> AsyncGenerator[Event, None]:
         """Yield events. Always ends with "metrics", or with "error" if something failed."""
         started = time.perf_counter()
         trace = Trace(mode=self._settings.retrieval_mode.value)
@@ -86,7 +85,7 @@ class Answerer:
 
     async def _run(
         self, question: str, history: list[Message], trace: Trace, started: float
-    ) -> AsyncIterator[Event]:
+    ) -> AsyncGenerator[Event, None]:
         history = _recent(history)
         query = question
         if history:
@@ -105,6 +104,7 @@ class Answerer:
         )
         trace.timings_ms |= result.timings_ms
         trace.cache_hit = result.cache_hit
+        trace.degraded = result.degraded
         trace.retrieved_ids = [hit.chunk.id for hit in result.hits]
         trace.evidence_score = evidence_score(result)
 

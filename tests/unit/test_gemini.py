@@ -108,8 +108,8 @@ def test_missing_key_never_falls_back_to_the_environment(monkeypatch):
 def test_provider_setting_selects_client_and_models():
     claude = Settings(_env_file=None)
     gemini = Settings(_env_file=None, llm_provider="gemini")
-    assert isinstance(build_llm(claude), AnthropicLLM)
-    assert isinstance(build_llm(gemini), GeminiLLM)
+    assert isinstance(build_llm(claude)._llm, AnthropicLLM)
+    assert isinstance(build_llm(gemini)._llm, GeminiLLM)
     assert claude.active_answer_model == "claude-sonnet-5-6"
     assert claude.active_rewrite_model == "claude-haiku-5-5"
     assert gemini.active_answer_model == gemini.active_rewrite_model == "gemini-3.5-flash-lite"

@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="REPOLENS_", env_file=".env", extra="ignore")
 
     qdrant_url: str = "http://localhost:6333"
+    # For searches. Ingestion waits longer.
+    qdrant_timeout_seconds: int = Field(default=5, ge=1)
     data_dir: Path = Path("data")
     embed_model: str = "BAAI/bge-small-en-v1.5"
     embed_revision: str = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"
@@ -60,6 +62,8 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
     gemini_api_key: SecretStr | None = Field(default=None, validation_alias="GEMINI_API_KEY")
     repo: str = "fastapi/fastapi"
+    # The longest silence allowed from the model, before or during an answer.
+    llm_timeout_seconds: float = Field(default=60, gt=0)
     answer_model: str = "claude-sonnet-5-6"
     answer_effort: Literal["low", "medium", "high"] = "low"
     # Includes the model's thinking, which can't be turned off.
@@ -74,10 +78,28 @@ class Settings(BaseSettings):
     gemini_judge_model: str = "gemini-3.8-flash"
     eval_requests_per_minute: float = Field(default=10, gt=0)
 
+    # Limits per client address and minute: for questions and searches, and for cheap requests.
+    heavy_requests_per_minute: int = Field(default=20, ge=1)
+    light_requests_per_minute: int = Field(default=240, ge=1)
+    # Questions and searches running at the same time, over all clients.
+    max_running_requests: int = Field(default=8, ge=1)
+    log_format: Literal["json", "text"] = "json"
+
+    # For a public link: stops calling the LLM once the day's spending reaches the cap.
+    demo_mode: bool = False
+    daily_spend_cap_usd: float = Field(default=1.0, gt=0)
+
     model_prices: dict[str, Price] = DEFAULT_PRICES
     # Below this reranker score, the question is refused without calling the model.
     # Provisional: to be tuned on the Phase 4 development set with evals/tune_threshold.py.
     min_evidence_score: float = -3.0
+
+    @property
+    def active_api_key(self) -> str | None:
+        gemini = self.llm_provider == "gemini"
+        key = self.gemini_api_key if gemini else self.anthropic_api_key
+        # An empty line in .env counts as no key.
+        return key.get_secret_value().strip() or None if key else None
 
     @property
     def active_answer_model(self) -> str:

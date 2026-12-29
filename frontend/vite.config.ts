@@ -7,10 +7,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       // The browser only talks to this server, so the API needs no CORS rules.
-      "/api": {
-        target: process.env.REPOLENS_API_URL ?? "http://127.0.0.1:8010",
-        rewrite: (path) => path.replace(/^\/api/, ""),
-      },
+      "/api": process.env.REPOLENS_API_URL ?? "http://127.0.0.1:8010",
     },
   },
   test: { environment: "happy-dom" },

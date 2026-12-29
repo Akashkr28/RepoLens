@@ -9,7 +9,7 @@ BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.4, 0.5, 0.75, 1, 1.5, 2, 2.5, 
 
 
 class PrometheusMetrics:
-    def __init__(self):
+    def __init__(self) -> None:
         # Our own registry, so that several apps can exist in one process, as in tests.
         self._registry = CollectorRegistry()
         self._requests = Counter(
@@ -31,7 +31,13 @@ class PrometheusMetrics:
             registry=self._registry,
         )  # fmt: skip
 
+        self._degraded = Counter(
+            "repolens_degraded_requests", "Requests answered without the reranker",
+            registry=self._registry,
+        )  # fmt: skip
+
     def observe(self, trace: Trace) -> None:
+        self._degraded.inc(trace.degraded)
         self._requests.labels(trace.status).inc()
         for stage, milliseconds in trace.timings_ms.items():
             self._stages.labels(stage).observe(milliseconds / 1000)

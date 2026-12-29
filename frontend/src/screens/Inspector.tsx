@@ -68,6 +68,11 @@ export function Inspector() {
               .join(" · ")}
             {result.cache_hit && " (cached)"}
           </p>
+          {result.degraded && (
+            <p className="warning">
+              The reranker is unavailable, so the model gets the first fused results instead.
+            </p>
+          )}
           <div className="columns">
             {COLUMNS.map((column) => (
               <Column
@@ -75,7 +80,7 @@ export function Inspector() {
                 {...column}
                 hits={result.stages[column.stage]}
                 // The model only sees the first few results of the last stage.
-                used={column.stage === "reranked" ? result.top_k : 0}
+                used={column.stage === (result.degraded ? "fused" : "reranked") ? result.top_k : 0}
                 previous={column.stage === "reranked" ? result.stages.fused : null}
                 active={active}
                 onHover={setHovered}

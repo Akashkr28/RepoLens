@@ -46,7 +46,7 @@ export function App() {
       <main>
         {/* Stays mounted, so the conversation and a running answer survive a look at another tab. */}
         <div hidden={screen !== "ask"}>
-          <Ask />
+          <Ask demo={info?.demo} />
         </div>
         {screen === "inspector" && <Inspector />}
         {screen === "metrics" && <Metrics />}

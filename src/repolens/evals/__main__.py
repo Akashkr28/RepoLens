@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import sys
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from repolens.answer.build import build_llm
@@ -37,12 +38,18 @@ SCORING = Path("evals/human")
 MAIN_MODE = RetrievalMode.HYBRID_RERANK
 
 
+def pinned_sha(corpus: Corpus) -> str:
+    if corpus.sha is None:
+        raise ValueError("Evals need a corpus with a pinned commit, or scores can't be compared")
+    return corpus.sha
+
+
 def indexed_files(corpus: Corpus, settings: Settings) -> dict[str, str]:
     name = parse_github_url(corpus.repo).replace("/", "__")
     git_dir = settings.data_dir / "repos" / f"{name}.git"
     git_dir.parent.mkdir(parents=True, exist_ok=True)
-    fetch_commit(corpus.repo, corpus.sha, git_dir)
-    loaded = load_files(git_dir, corpus.sha, corpus, settings.max_file_bytes)
+    fetch_commit(corpus.repo, pinned_sha(corpus), git_dir)
+    loaded = load_files(git_dir, pinned_sha(corpus), corpus, settings.max_file_bytes)
     return {file.path: file.text for file in loaded.files}
 
 
@@ -130,7 +137,7 @@ async def answer_all(
     print(f"{settings.active_judge_model}: at most {2 * len(questions)} model calls")
     for number, question in enumerate(questions, start=1):
         try:
-            records.append(await with_retries(lambda q=question: evaluator.evaluate(q)))
+            records.append(await with_retries(partial(evaluator.evaluate, question)))
         except LLMError as error:
             raise ValueError(
                 f"Stopped at question {number} of {len(questions)} ({question.id}): {error}\n"
@@ -146,19 +153,19 @@ def run_gate(args: argparse.Namespace, corpus: Corpus, settings: Settings) -> No
     scores = evaluate_retrieval(retriever, questions, MAIN_MODE)
     recall = average(scores)["recall@5"] or 0.0
     if args.update:
-        gate.save(recall, len(scores), fingerprint(questions), corpus.sha)
+        gate.save(recall, len(scores), fingerprint(questions), pinned_sha(corpus))
         print(f"Saved baseline: Recall@5 {100 * recall:.1f}% on {len(scores)} questions")
         return
     missed = [id_ for id_, score in scores.items() if score["recall@5"] < 1]
     print(f"Questions with missing evidence in the top 5: {missed or 'none'}")
-    print(gate.check(recall, fingerprint(questions), corpus.sha))
+    print(gate.check(recall, fingerprint(questions), pinned_sha(corpus)))
 
 
 def run_review(args: argparse.Namespace, corpus: Corpus, settings: Settings) -> None:
     questions = checked_questions(corpus, settings)
     files = indexed_files(corpus, settings)
     repo = parse_github_url(corpus.repo)
-    human.review_questions(questions, files, repo, corpus.sha, save_questions)
+    human.review_questions(questions, files, repo, pinned_sha(corpus), save_questions)
     left = sum(q.status == "needs_review" for q in questions)
     rejected = [q.id for q in questions if q.status == "rejected"]
     print(f"\n{left} left to review. Rejected: {rejected or 'none'}")

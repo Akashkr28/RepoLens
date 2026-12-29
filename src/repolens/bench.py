@@ -9,7 +9,7 @@ import asyncio
 import json
 import sys
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -53,7 +53,7 @@ def cpu_in_use(seconds: float = 5) -> float:
 
 
 class InstantLLM:
-    async def stream(self, request: LLMRequest) -> AsyncIterator[str | LLMEnd]:
+    async def stream(self, request: LLMRequest) -> AsyncGenerator[str | LLMEnd, None]:
         yield "ok"
         yield LLMEnd("end_turn", 0, 0)
 
@@ -152,9 +152,9 @@ def check_targets(rounds: list[dict], measured_llm: bool) -> list[str]:
             text = f"{stage} p95 at concurrency {result['concurrency']}: {p95:.0f} ms, "
             text += f"target {target} ms: {verdict}"
             if p95 >= target:
-                parts = RETRIEVAL_STAGES
-                if stage == "first_token":
-                    parts = ("retrieval", "generation")
+                parts = ["retrieval", "generation"]
+                if stage == "retrieval":
+                    parts = list(RETRIEVAL_STAGES)
                 slowest = max((s for s in parts if s in stages), key=lambda s: stages[s]["p95"])
                 text += f". Slowest part: {slowest}, p95 {stages[slowest]['p95']:.0f} ms"
             lines.append(text)
@@ -237,8 +237,9 @@ def main() -> None:
     retriever = build_cached_retriever(settings, settings.repo, settings.retrieval_mode)
     llm = build_llm(settings) if args.llm else InstantLLM()
     rounds = asyncio.run(benchmark(retriever, llm, settings, questions, args.concurrency))
+    created_at = datetime.now(UTC).isoformat(timespec="seconds")
     report = {
-        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "created_at": created_at,
         "requests": len(questions),
         "llm": settings.active_answer_model if args.llm else None,
         "mode": settings.retrieval_mode.value,
@@ -250,7 +251,7 @@ def main() -> None:
         "targets": check_targets(rounds, measured_llm=args.llm),
     }
     RESULTS.mkdir(parents=True, exist_ok=True)
-    stamp = report["created_at"].replace(":", "").replace("-", "")[:15]
+    stamp = created_at.replace(":", "").replace("-", "")[:15]
     path = RESULTS / f"{stamp}-{'full' if args.llm else 'retrieval'}.md"
     path.write_text(to_markdown(report))
     path.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")

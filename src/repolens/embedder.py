@@ -24,7 +24,10 @@ class BgeEmbedder:
         # CPU, because Docker on a Mac has no GPU access and measurements should be comparable.
         self._model = SentenceTransformer(model, revision=revision, device="cpu")
         self.name = f"{model}@{revision}"
-        self.dimension = self._model.get_embedding_dimension()
+        dimension = self._model.get_embedding_dimension()
+        if dimension is None:
+            raise ValueError(f"{model} doesn't report its vector size")
+        self.dimension: int = dimension
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         # The model's own last layer normalises, so dot product equals cosine similarity.

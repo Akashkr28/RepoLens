@@ -85,9 +85,14 @@ class CachedRetriever:
         result = self.cache.get(key)
         if result is None:
             result = self._retriever.search(query, mode, top_k)
-            self.cache.put(key, result)
+            # The reranker may work again next time.
+            if not result.degraded:
+                self.cache.put(key, result)
             return result
         return replace(result, cache_hit=True, timings_ms={"retrieval": elapsed_ms(started)})
+
+    def index_exists(self) -> bool:
+        return self._store.is_indexed()
 
     def index_version(self) -> str | None:
         return self._store.index_version()

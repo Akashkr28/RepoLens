@@ -15,6 +15,7 @@ const REF = {
 const METRICS = {
   model: "test-model",
   cache_hit: false,
+  degraded: true,
   timings_ms: { retrieval: 400, first_token: 900, total: 1500 },
   input_tokens: 1000,
   output_tokens: 50,
@@ -104,6 +105,7 @@ test("streams an answer and opens the cited lines", async () => {
   await askQuestion("How?");
   await screen.findByText(/1,050 tokens, \$0.00090/);
   expect(screen.getByText(/1 invalid citation removed/)).toBeTruthy();
+  expect(screen.getByText(/reranker unavailable/)).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Source 2: docs/cors.md" }));
   const panel = await screen.findByRole("complementary", { name: "Source" });

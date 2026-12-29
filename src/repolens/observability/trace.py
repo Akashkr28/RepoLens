@@ -33,6 +33,8 @@ class Trace:
     # None means unknown: the model has no configured price, or its reply was cut off.
     cost_usd: float | None = 0.0
     cache_hit: bool = False
+    # The reranker failed, so the answer is based on the fused results.
+    degraded: bool = False
     retrieved_ids: list[str] = field(default_factory=list)
     cited_ids: list[str] = field(default_factory=list)
     search_query: str = ""

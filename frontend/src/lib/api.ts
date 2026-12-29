@@ -17,6 +17,7 @@ export interface Citation extends SourceRef {
 export interface AnswerMetrics {
   model: string | null;
   cache_hit: boolean;
+  degraded: boolean;
   timings_ms: Record<string, number>;
   input_tokens: number;
   output_tokens: number;
@@ -44,6 +45,7 @@ export interface Info {
   commit_sha: string;
   mode: string;
   answer_model: string;
+  demo: boolean;
 }
 
 export interface Hit extends SourceRef {
@@ -57,6 +59,7 @@ export interface Inspection {
   mode: string;
   top_k: number;
   cache_hit: boolean;
+  degraded: boolean;
   timings_ms: Record<string, number>;
   stages: Record<StageName, Hit[]>;
 }

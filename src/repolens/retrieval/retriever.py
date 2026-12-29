@@ -1,7 +1,9 @@
 """The retrieval pipeline: dense and BM25 search, fusion, reranking."""
 
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from typing import Protocol
 
 from repolens.config import RetrievalMode
 from repolens.embedder import Embedder
@@ -11,6 +13,8 @@ from repolens.retrieval.bm25 import encode_query
 from repolens.retrieval.fusion import reciprocal_rank_fusion
 from repolens.retrieval.reranker import Reranker
 from repolens.store import ChunkStore
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,12 @@ class RetrievalResult:
     reranked: list[ScoredChunk] = field(default_factory=list)
     timings_ms: dict[str, float] = field(default_factory=dict)
     cache_hit: bool = False
+    # The reranker failed and `hits` are the fused results.
+    degraded: bool = False
+
+
+class Searcher(Protocol):
+    def search(self, query: str, mode: RetrievalMode, top_k: int) -> RetrievalResult: ...
 
 
 class Retriever:
@@ -35,12 +45,15 @@ class Retriever:
         candidates: int = 30,
         rerank_candidates: int = 30,
         rrf_k: int = 60,
+        fall_back: bool = False,
     ):
+        """With `fall_back`, a failing reranker is survived. Evals must not use it."""
         self._store = store
         self._embedder = embedder
         self._reranker = reranker
         self._candidates = candidates
         self._rrf_k = rrf_k
+        self._fall_back = fall_back
         self._rerank_candidates = rerank_candidates
         self.config_key = (
             embedder.name, getattr(reranker, "name", None), candidates, rerank_candidates, rrf_k,
@@ -70,11 +83,18 @@ class Retriever:
         bm25 = bm25_future.result()
         with timed(timings, "fusion"):
             fused = self._fuse(dense, bm25)
-        reranked = []
-        if mode is RetrievalMode.HYBRID_RERANK:
+        result = RetrievalResult([], dense, bm25, fused, timings_ms=timings)
+        if mode is RetrievalMode.HYBRID:
+            return result
+        try:
             with timed(timings, "rerank"):
                 reranked = self._rerank(query, fused[: self._rerank_candidates])
-        return RetrievalResult([], dense, bm25, fused, reranked, timings)
+        except Exception:
+            if not self._fall_back:
+                raise
+            logger.exception("Reranking failed, using the fused results")
+            return replace(result, degraded=True)
+        return replace(result, reranked=reranked)
 
     def _search_dense(self, query: str, timings: dict[str, float]) -> list[ScoredChunk]:
         with timed(timings, "embed"):

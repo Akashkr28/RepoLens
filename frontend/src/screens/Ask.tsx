@@ -71,11 +71,11 @@ export function toHistory(turns: Turn[]): Message[] {
     .slice(-3)
     .flatMap((turn) => [
       { role: "user" as const, content: turn.question },
-      { role: "assistant" as const, content: turn.answer.slice(0, 20_000) },
+      { role: "assistant" as const, content: turn.answer.slice(0, 8000) },
     ]);
 }
 
-export function Ask() {
+export function Ask({ demo = false }: { demo?: boolean }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [selected, setSelected] = useState<Citation | null>(null);
@@ -127,7 +127,10 @@ export function Ask() {
         {turns.length === 0 && (
           <section className="empty">
             <h1>Ask about the codebase</h1>
-            <p className="muted">Every answer links to the exact lines it came from.</p>
+            <p className="muted">
+              Every answer links to the exact lines it came from.
+              {demo && " This is a public demo with a daily limit."}
+            </p>
             <ul>
               {EXAMPLES.map((example) => (
                 <li key={example}>
@@ -256,6 +259,7 @@ function MetricsLine({ metrics }: { metrics: AnswerMetrics }) {
     metrics.model &&
       `${(metrics.input_tokens + metrics.output_tokens).toLocaleString("en")} tokens, ${cost(metrics.cost_usd)}`,
     metrics.model,
+    metrics.degraded && "reranker unavailable, results may be less precise",
     dropped > 0 && `${dropped} invalid citation${dropped > 1 ? "s" : ""} removed`,
   ];
   return <p className="metrics-line">{parts.filter(Boolean).join(" · ")}</p>;

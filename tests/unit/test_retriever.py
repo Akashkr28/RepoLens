@@ -121,3 +121,21 @@ def test_rerank_candidates_limits_the_expensive_step(parts, embedder):
     result = Retriever(store, embedder, reranker, rerank_candidates=10).search("q", top_k=10)
     assert len(reranker.texts) == 10
     assert set(paths(result.hits)) == set(paths(result.fused[:10]))
+
+
+class BrokenReranker:
+    def score(self, query, texts):
+        raise RuntimeError("out of memory")
+
+
+def test_broken_reranker_falls_back_to_fused_results(parts, embedder, caplog):
+    store = parts[0]
+    result = Retriever(store, embedder, BrokenReranker(), fall_back=True).search("q")
+    assert result.degraded and result.reranked == []
+    assert result.hits == result.fused[:6]
+    assert "out of memory" in caplog.text
+
+
+def test_broken_reranker_is_an_error_for_the_evals(parts, embedder):
+    with pytest.raises(RuntimeError):
+        Retriever(parts[0], embedder, BrokenReranker()).search("q")

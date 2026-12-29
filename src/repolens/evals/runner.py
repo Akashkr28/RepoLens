@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import json
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 
 from repolens.answer.answerer import Answerer
@@ -50,7 +50,7 @@ class PacedLLM:
         self._interval = 60 / requests_per_minute
         self._next = 0.0
 
-    async def stream(self, request: LLMRequest) -> AsyncIterator[str | LLMEnd]:
+    async def stream(self, request: LLMRequest) -> AsyncGenerator[str | LLMEnd, None]:
         await asyncio.sleep(max(0.0, self._next - time.monotonic()))
         self._next = time.monotonic() + self._interval
         async for item in self._llm.stream(request):
@@ -80,8 +80,8 @@ class RecordingRetriever:
         self._retriever = retriever
         self.last: RetrievalResult | None = None
 
-    def search(self, *args, **kwargs) -> RetrievalResult:
-        self.last = self._retriever.search(*args, **kwargs)
+    def search(self, query: str, mode: RetrievalMode, top_k: int) -> RetrievalResult:
+        self.last = self._retriever.search(query, mode, top_k)
         return self.last
 
 
@@ -121,7 +121,7 @@ class AnswerEvaluator:
             record |= await self._cached(key, lambda: self._judge(request))
         return record
 
-    async def _cached(self, key: str, compute) -> dict:
+    async def _cached(self, key: str, compute: Callable[[], Awaitable[dict]]) -> dict:
         value = self.db.get(key)
         if value is None:
             value = await compute()
@@ -187,5 +187,5 @@ def summarise_answers(records: list[dict]) -> dict[str, float | int | None]:
     }
 
 
-def _key(*parts) -> str:
+def _key(*parts: object) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()

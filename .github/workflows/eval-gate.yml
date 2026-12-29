@@ -30,6 +30,8 @@ jobs:
           # The model revisions are pinned in config.py.
           key: models-${{ hashFiles('src/repolens/config.py') }}
       - run: uv sync --locked
+      - name: Integration tests
+        run: uv run pytest -m integration
       - name: Index the corpus
         run: uv run repolens ingest --corpus corpora/fastapi.toml
       - name: Compare Recall@5 with the baseline

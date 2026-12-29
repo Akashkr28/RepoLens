@@ -84,3 +84,22 @@ def test_reindexing_the_same_content_keeps_the_version(index, store):
     before = store.index_version()
     index("# A\nfirst text")
     assert before.startswith("a" * 40) and store.index_version() == before
+
+
+def test_results_without_the_reranker_are_not_cached(index, store, embedder):
+    class FlakyReranker:
+        broken = True
+
+        def score(self, query, texts):
+            if self.broken:
+                raise RuntimeError("busy")
+            return [1.0] * len(texts)
+
+    reranker, wrapped = FlakyReranker(), CachedEmbedder(embedder, 10)
+    cached = CachedRetriever(
+        Retriever(store, wrapped, reranker, fall_back=True), wrapped, store, 10
+    )
+    assert cached.search("text").degraded
+    reranker.broken = False
+    recovered = cached.search("text")
+    assert not recovered.degraded and not recovered.cache_hit

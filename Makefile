@@ -1,4 +1,4 @@
-.PHONY: up lint test test-integration test-live ingest serve review eval eval-test eval-retrieval gate baseline bench bench-llm web test-web
+.PHONY: up lint test test-integration test-live ingest serve review eval eval-test eval-retrieval gate baseline bench bench-llm web test-web typecheck stack stack-down public
 
 up:
 	docker compose up -d --wait
@@ -6,6 +6,9 @@ up:
 lint:
 	uv run ruff check .
 	uv run ruff format --check .
+
+typecheck:
+	uv run mypy
 
 test:
 	uv run pytest
@@ -21,7 +24,7 @@ ingest: up
 	uv run repolens ingest --corpus corpora/fastapi.toml
 
 serve: up
-	uv run uvicorn --factory repolens.api.app:create_app --port 8010
+	uv run uvicorn --factory repolens.api.app:production_app --port 8010
 
 # Verify the golden questions by hand
 review:
@@ -61,3 +64,16 @@ web:
 test-web:
 	npm --prefix frontend run check
 	npm --prefix frontend test
+
+# Everything in Docker: Qdrant, a one-off indexing run, and the app at http://localhost:8010
+stack:
+	docker compose --profile full up --build --detach --wait app
+
+# The same behind HTTPS. Needs REPOLENS_DOMAIN and demo mode in .env; see docs/deployment.md.
+public:
+	@grep -q '^REPOLENS_DOMAIN=.' .env || { echo "Set REPOLENS_DOMAIN in .env first"; exit 1; }
+	@grep -q '^REPOLENS_DEMO_MODE=true' .env || { echo "Set REPOLENS_DEMO_MODE=true in .env first"; exit 1; }
+	docker compose --profile public up --build --detach --wait caddy
+
+stack-down:
+	docker compose --profile full --profile public down

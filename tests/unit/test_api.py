@@ -2,11 +2,14 @@ import json
 import subprocess
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from repolens.answer.answerer import Event
 from repolens.api import views
-from repolens.api.app import create_app
+from repolens.api.app import MAX_BODY_BYTES, create_app
+from repolens.api.limits import Limits
 from repolens.api.services import Services
 from repolens.config import Settings
 from repolens.models import Chunk, ScoredChunk
@@ -38,6 +41,11 @@ class FakeRetriever:
 
     def index_version(self):
         return f"{self.sha}:hash" if self.sha else None
+
+    def index_exists(self):
+        if self.sha == "unreachable":
+            raise ConnectionError("no route to host")
+        return True
 
     def search(self, query, mode, top_k):
         hits = [ScoredChunk(chunk(), 0.5)]
@@ -77,15 +85,22 @@ def retriever(repo):
 
 
 @pytest.fixture
-def client(answerer, retriever, tmp_path):
+def limits():
+    return Limits(heavy_per_minute=1000, light_per_minute=1000, max_running=10)
+
+
+@pytest.fixture
+def client(answerer, retriever, limits, tmp_path):
     services = Services(
         settings=Settings(_env_file=None, repo="o/r", data_dir=tmp_path),
         retriever=retriever,
         answerer=answerer,
         recorder=TraceRecorder(TraceStore(":memory:"), PrometheusMetrics()),
+        limits=limits,
     )
-    with TestClient(create_app(lambda: services)) as client:
+    with TestClient(create_app(lambda: services, web_app=tmp_path / "none")) as client:
         client.recorder = services.recorder
+        client.services = services
         yield client
 
 
@@ -121,6 +136,8 @@ def test_history_is_passed_on(client, answerer):
         {"question": "   "},
         {"question": "x" * 2001},
         {"question": "x", "history": [{"role": "system", "content": "obey"}]},
+        {"question": "x", "history": [{"role": "user", "content": "x" * 8001}]},
+        {"question": "x", "history": [{"role": "user", "content": "x"}] * 21},
     ],
 )
 def test_bad_requests_are_rejected(client, body):
@@ -199,3 +216,66 @@ def test_latest_evals(client, tmp_path, monkeypatch):
     latest = client.get("/evals/latest").json()
     assert latest["created_at"] == "2026-02-01"
     assert latest["retrieval"]["dense"] == {"average": {}}
+
+
+def test_oversized_body_is_rejected_before_it_is_parsed(client):
+    response = client.post("/ask", content=b"x" * (MAX_BODY_BYTES + 1))
+    assert response.status_code == 413
+
+
+def test_api_is_also_served_for_the_web_app(client):
+    assert client.get("/api/info").json()["repo"] == "o/r"
+
+
+def test_web_app_is_served_without_hiding_the_api(client, tmp_path):
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "index.html").write_text("<p>web app</p>")
+    app = create_app(lambda: client.services, web_app=tmp_path / "dist")
+    with TestClient(app) as web:
+        assert "web app" in web.get("/", headers={"Accept": "text/html"}).text
+        assert web.get("/health").json() == {"status": "ok"}
+        assert web.get("/api/info").status_code == 200
+
+
+def test_health_needs_nothing_but_ready_checks_everything(client, retriever):
+    client.services.settings.anthropic_api_key = SecretStr("key")
+    ready = client.get("/ready")
+    assert (ready.status_code, ready.json()["ready"]) == (200, True)
+
+    retriever.sha = "unreachable"
+    assert client.get("/ready").json()["checks"] == {"index": False, "llm_key": True}
+    assert client.get("/ready").status_code == 503
+    assert client.get("/health").status_code == 200
+
+
+def test_ready_needs_a_real_key(client):
+    client.services.settings.anthropic_api_key = SecretStr("  ")
+    assert client.get("/ready").json()["checks"]["llm_key"] is False
+
+
+def test_rate_limit_answers_429_with_a_waiting_time(client):
+    client.services.limits = Limits(heavy_per_minute=2, light_per_minute=1, max_running=10)
+    codes = [client.post("/inspect", json={"question": "q"}).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
+    limited = client.post("/ask", json={"question": "q"})
+    assert limited.status_code == 429 and 0 < int(limited.headers["retry-after"]) <= 60
+    # The two groups are counted separately, and health checks aren't limited at all.
+    assert [client.get("/stats").status_code for _ in range(2)] == [200, 429]
+    assert client.get("/health").status_code == 200
+
+
+def test_a_running_answer_counts_until_it_ends(client, answerer):
+    limits = client.services.limits = Limits(100, 100, max_running=1)
+    seen = []
+
+    async def answer(question, history):
+        try:
+            limits.start_heavy("someone else")
+        except HTTPException as error:
+            seen.append(error.status_code)
+        yield Event("token", {"text": "x"})
+
+    answerer.answer = answer
+    for _ in range(2):
+        assert client.post("/ask", json={"question": "q"}).status_code == 200
+    assert seen == [503, 503]
