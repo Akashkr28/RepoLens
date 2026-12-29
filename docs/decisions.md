@@ -244,3 +244,62 @@ Each entry gives the choice, the alternative and the trade-off.
 - **Alternative:** only accept the sentence on its own, as the prompt demands.
 - **Trade-off:** an answer that is partly useful but ends with the sentence loses its citations. The
   first development run had a refusal that explained itself first and was counted as an answer.
+
+## Phase 5: Latency, cost and observability
+
+### 38. Rerank in batches of 4
+- **Choice:** score 4 chunks at a time.
+- **Alternatives:** the library's default of 32, ONNX, or a quantised model.
+- **Trade-off:** none found on CPU. Texts in a batch are padded to the longest one, so one batch of 30
+  wastes work on short chunks. In a trial on 20 queries the median fell from 627 to 392 ms with
+  identical scores. ONNX was slower on the M1 (865 ms), and the quantised model changed the order of
+  the top 6 for 11 of 20 queries.
+
+### 39. Two caches with different keys
+- **Choice:** retrieval results are keyed by query, mode, settings and index version. Embeddings are
+  keyed by query and model only.
+- **Alternative:** put the commit SHA in both keys.
+- **Trade-off:** embeddings differ slightly from the brief, which asked for the SHA in both. A query's
+  embedding doesn't depend on the indexed commit, so it stays usable after re-indexing.
+
+### 40. The cache key holds the index version, so nothing is invalidated
+- **Choice:** each sync saves a version made of the commit SHA and a hash of the chunks. It is blank
+  while a sync runs, which turns caching off.
+- **Alternative:** a time limit, or clearing the cache after each sync.
+- **Trade-off:** reads the version from Qdrant on every request, which takes a few milliseconds. A
+  stale result is never served, even if another process updates the index.
+
+### 41. Caches live in memory
+- **Choice:** a small least-recently-used cache inside the server.
+- **Alternative:** Redis.
+- **Trade-off:** lost on restart, not shared between servers, and two identical questions at the same
+  moment both do the work. One service less to run.
+
+### 42. Traces don't hold the question
+- **Choice:** store timings, tokens, cost and chunk IDs only.
+- **Alternative:** store the question too, which would make debugging easier.
+- **Trade-off:** a bad answer can't be replayed from its trace. Questions can contain private code.
+
+### 43. Unknown costs are stored as unknown
+- **Choice:** if a model has no price, or a reply is cut off, the cost is empty rather than 0.
+- **Alternative:** count it as 0.
+- **Trade-off:** totals can be too low, but /stats says how many requests are missing from them.
+
+### 44. Percentiles from SQLite, trends from Prometheus
+- **Choice:** /stats computes exact nearest-rank percentiles from the latest traces. /metrics exposes
+  histograms.
+- **Alternative:** only one of them.
+- **Trade-off:** two outputs for the same data. Prometheus histograms only estimate percentiles from
+  buckets, while /stats has no history over time.
+
+### 45. Reuse connections to Qdrant, also on localhost
+- **Choice:** turn connection reuse on.
+- **Alternative:** the client library's default, which turns it off for localhost.
+- **Trade-off:** none found. With the default, 34 of 12,000 searches failed in a stress test with 20
+  threads. With reuse none did, and it ran about 6 times faster. The first benchmark exposed this.
+
+### 46. The benchmark runs inside one process
+- **Choice:** call the pipeline directly, with a stand-in for the LLM unless real calls are confirmed.
+- **Alternative:** a load generator against the HTTP server.
+- **Trade-off:** leaves out HTTP overhead. Retrieval can be measured for free, and caches can be
+  cleared between rounds. The report is marked as not quotable if the machine was already busy.

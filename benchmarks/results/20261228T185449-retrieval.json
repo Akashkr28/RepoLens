@@ -1,0 +1,321 @@
+{
+  "created_at": "2026-12-28T18:54:49+00:00",
+  "requests": 100,
+  "llm": null,
+  "mode": "hybrid_rerank",
+  "rerank_candidates": 30,
+  "cpu_in_use_before": 0.16,
+  "index_version": "daed8bb9bb6b89cfff877aa7014fe82d6352add1:8a4b5990401f",
+  "environment": {
+    "code_commit": "8688ef31f3bda45262c172344ebd00935b35f920 (with uncommitted changes)",
+    "hardware": "Apple M1, 8 GB RAM",
+    "system": "macOS-27.0.1-arm64-arm-64bit"
+  },
+  "rounds": [
+    {
+      "cache": "cold",
+      "concurrency": 1,
+      "requests": 100,
+      "failed": 0,
+      "cache_hits": 0,
+      "requests_per_second": 2.57,
+      "cost_usd": 0,
+      "stages_ms": {
+        "embed": {
+          "count": 100,
+          "p50": 11.05,
+          "p95": 12.57,
+          "p99": 14.37
+        },
+        "dense": {
+          "count": 100,
+          "p50": 4.24,
+          "p95": 4.95,
+          "p99": 5.19
+        },
+        "bm25": {
+          "count": 100,
+          "p50": 4.14,
+          "p95": 5.44,
+          "p99": 5.73
+        },
+        "fusion": {
+          "count": 100,
+          "p50": 0.29,
+          "p95": 0.33,
+          "p99": 0.36
+        },
+        "rerank": {
+          "count": 100,
+          "p50": 366.35,
+          "p95": 479.82,
+          "p99": 527.61
+        },
+        "retrieval": {
+          "count": 100,
+          "p50": 381.44,
+          "p95": 502.29,
+          "p99": 546.24
+        },
+        "first_token": {
+          "count": 84,
+          "p50": 393.2,
+          "p95": 514.06,
+          "p99": 576.96
+        },
+        "generation": {
+          "count": 84,
+          "p50": 0.02,
+          "p95": 0.02,
+          "p99": 0.03
+        },
+        "total": {
+          "count": 100,
+          "p50": 383.68,
+          "p95": 506.2,
+          "p99": 547.99
+        }
+      }
+    },
+    {
+      "cache": "warm",
+      "concurrency": 1,
+      "requests": 100,
+      "failed": 0,
+      "cache_hits": 100,
+      "requests_per_second": 912.24,
+      "cost_usd": 0,
+      "stages_ms": {
+        "retrieval": {
+          "count": 100,
+          "p50": 0.85,
+          "p95": 1.52,
+          "p99": 2.48
+        },
+        "first_token": {
+          "count": 84,
+          "p50": 0.98,
+          "p95": 1.83,
+          "p99": 3.0
+        },
+        "generation": {
+          "count": 84,
+          "p50": 0.01,
+          "p95": 0.01,
+          "p99": 0.02
+        },
+        "total": {
+          "count": 100,
+          "p50": 1.0,
+          "p95": 1.77,
+          "p99": 2.73
+        }
+      }
+    },
+    {
+      "cache": "cold",
+      "concurrency": 5,
+      "requests": 100,
+      "failed": 0,
+      "cache_hits": 0,
+      "requests_per_second": 3.23,
+      "cost_usd": 0,
+      "stages_ms": {
+        "embed": {
+          "count": 100,
+          "p50": 46.32,
+          "p95": 62.66,
+          "p99": 74.52
+        },
+        "dense": {
+          "count": 100,
+          "p50": 6.69,
+          "p95": 9.92,
+          "p99": 12.88
+        },
+        "bm25": {
+          "count": 100,
+          "p50": 6.41,
+          "p95": 11.68,
+          "p99": 12.37
+        },
+        "fusion": {
+          "count": 100,
+          "p50": 0.42,
+          "p95": 0.89,
+          "p99": 1.06
+        },
+        "rerank": {
+          "count": 100,
+          "p50": 1477.75,
+          "p95": 1859.93,
+          "p99": 1974.99
+        },
+        "retrieval": {
+          "count": 100,
+          "p50": 1536.74,
+          "p95": 1900.94,
+          "p99": 2015.63
+        },
+        "first_token": {
+          "count": 84,
+          "p50": 1585.93,
+          "p95": 1943.33,
+          "p99": 2137.0
+        },
+        "generation": {
+          "count": 84,
+          "p50": 0.03,
+          "p95": 0.05,
+          "p99": 0.09
+        },
+        "total": {
+          "count": 100,
+          "p50": 1541.41,
+          "p95": 1910.29,
+          "p99": 2020.06
+        }
+      }
+    },
+    {
+      "cache": "warm",
+      "concurrency": 5,
+      "requests": 100,
+      "failed": 0,
+      "cache_hits": 100,
+      "requests_per_second": 1145.58,
+      "cost_usd": 0,
+      "stages_ms": {
+        "retrieval": {
+          "count": 100,
+          "p50": 3.84,
+          "p95": 5.37,
+          "p99": 6.96
+        },
+        "first_token": {
+          "count": 84,
+          "p50": 4.14,
+          "p95": 5.99,
+          "p99": 8.2
+        },
+        "generation": {
+          "count": 84,
+          "p50": 0.01,
+          "p95": 0.02,
+          "p99": 0.02
+        },
+        "total": {
+          "count": 100,
+          "p50": 4.08,
+          "p95": 5.79,
+          "p99": 7.39
+        }
+      }
+    },
+    {
+      "cache": "cold",
+      "concurrency": 10,
+      "requests": 100,
+      "failed": 0,
+      "cache_hits": 0,
+      "requests_per_second": 2.98,
+      "cost_usd": 0,
+      "stages_ms": {
+        "embed": {
+          "count": 100,
+          "p50": 93.57,
+          "p95": 141.09,
+          "p99": 159.35
+        },
+        "dense": {
+          "count": 100,
+          "p50": 8.77,
+          "p95": 28.97,
+          "p99": 34.63
+        },
+        "bm25": {
+          "count": 100,
+          "p50": 7.77,
+          "p95": 51.83,
+          "p99": 61.37
+        },
+        "fusion": {
+          "count": 100,
+          "p50": 0.48,
+          "p95": 0.97,
+          "p99": 1.28
+        },
+        "rerank": {
+          "count": 100,
+          "p50": 3217.06,
+          "p95": 4183.47,
+          "p99": 4375.54
+        },
+        "retrieval": {
+          "count": 100,
+          "p50": 3298.86,
+          "p95": 4338.32,
+          "p99": 4442.84
+        },
+        "first_token": {
+          "count": 84,
+          "p50": 3488.8,
+          "p95": 4378.17,
+          "p99": 4513.1
+        },
+        "generation": {
+          "count": 84,
+          "p50": 0.05,
+          "p95": 0.08,
+          "p99": 0.18
+        },
+        "total": {
+          "count": 100,
+          "p50": 3314.12,
+          "p95": 4364.94,
+          "p99": 4456.13
+        }
+      }
+    },
+    {
+      "cache": "warm",
+      "concurrency": 10,
+      "requests": 100,
+      "failed": 0,
+      "cache_hits": 100,
+      "requests_per_second": 1018.5,
+      "cost_usd": 0,
+      "stages_ms": {
+        "retrieval": {
+          "count": 100,
+          "p50": 8.22,
+          "p95": 14.52,
+          "p99": 18.19
+        },
+        "first_token": {
+          "count": 84,
+          "p50": 8.67,
+          "p95": 15.37,
+          "p99": 19.12
+        },
+        "generation": {
+          "count": 84,
+          "p50": 0.01,
+          "p95": 0.01,
+          "p99": 0.02
+        },
+        "total": {
+          "count": 100,
+          "p50": 8.54,
+          "p95": 14.95,
+          "p99": 18.55
+        }
+      }
+    }
+  ],
+  "targets": [
+    "retrieval p95 at concurrency 1: 502 ms, target 500 ms: MISSED. Slowest part: rerank, p95 480 ms",
+    "retrieval p95 at concurrency 5: 1901 ms, target 500 ms: MISSED. Slowest part: rerank, p95 1860 ms",
+    "retrieval p95 at concurrency 10: 4338 ms, target 500 ms: MISSED. Slowest part: rerank, p95 4183 ms"
+  ]
+}

@@ -1,5 +1,6 @@
 """Make the index match a list of chunks, embedding only the ones it doesn't have yet."""
 
+import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import batched
@@ -41,6 +42,9 @@ def sync_chunks(
 
     avg_len, bm25_is_current = _bm25_state(chunks, store)
 
+    # Stops caching until the new version is saved at the end.
+    store.save_metadata({"index_version": ""})
+
     # Written batch by batch, so an interrupted run resumes where it stopped.
     done = 0
     for batch in batched(new, EMBED_BATCH):
@@ -55,10 +59,22 @@ def sync_chunks(
     # Last, so a crash leaves extra chunks rather than missing ones.
     store.delete(stale)
     # After all vectors are written, so an interrupted rewrite is repeated on the next run.
-    store.save_metadata({"bm25_version": BM25_VERSION, "bm25_avg_len": avg_len})
+    store.save_metadata(
+        {
+            "bm25_version": BM25_VERSION,
+            "bm25_avg_len": avg_len,
+            "index_version": _index_version(chunks),
+        }
+    )
 
     unchanged = len(wanted) - len(new) - len(moved)
     return SyncResult(len(new), len(moved), unchanged, len(stale), len(kept))
+
+
+def _index_version(chunks: list[Chunk]) -> str:
+    """The commit SHA, plus a hash of the chunks: filters can change them at the same commit."""
+    ids = "".join(sorted(chunk.id for chunk in chunks))
+    return f"{chunks[0].commit_sha}:{hashlib.sha256(ids.encode()).hexdigest()[:12]}"
 
 
 def _bm25_state(chunks: list[Chunk], store: ChunkStore) -> tuple[float, bool]:

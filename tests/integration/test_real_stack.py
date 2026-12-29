@@ -3,9 +3,9 @@
 import math
 import uuid
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from qdrant_client import QdrantClient
 
 from repolens.config import Settings
 from repolens.embedder import BgeEmbedder
@@ -15,7 +15,7 @@ from repolens.models import SourceFile
 from repolens.retrieval.bm25 import encode_query
 from repolens.retrieval.reranker import CrossEncoderReranker
 from repolens.retrieval.tokenizer import tokenize
-from repolens.store import DENSE, ChunkStore, ModelMismatchError
+from repolens.store import DENSE, ChunkStore, ModelMismatchError, connect
 
 pytestmark = pytest.mark.integration
 
@@ -28,7 +28,7 @@ def bge():
 
 @pytest.fixture
 def collection():
-    client = QdrantClient(url=Settings().qdrant_url)
+    client = connect(Settings().qdrant_url)
     name = f"test-{uuid.uuid4()}"
     yield client, name
     client.delete_collection(name)
@@ -116,3 +116,15 @@ def test_reranker_prefers_the_relevant_text():
     reranker = CrossEncoderReranker(settings.rerank_model, settings.rerank_revision)
     good, bad = reranker.score("how to allow CORS", ["Add CORSMiddleware to the app", "Cats purr"])
     assert good > bad
+
+
+def test_many_searches_at_once_all_succeed(bge, collection):
+    client, name = collection
+    store = ChunkStore(client, name)
+    store.prepare(bge.name, bge.dimension)
+    chunks = chunk_file(SourceFile("a.md", "# A\ntext"), "o/r", "a" * 40, 400, bge.token_counter())
+    sync_chunks(chunks, store, bge)
+    query = encode_query("text")
+    with ThreadPoolExecutor(20) as pool:
+        results = list(pool.map(lambda _: store.search_bm25(query, 5), range(2000)))
+    assert all(len(hits) == 1 for hits in results)

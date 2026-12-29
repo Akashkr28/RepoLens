@@ -56,7 +56,8 @@ def ask(counter):
         ]
         retriever = FakeRetriever([ScoredChunk(c, score - i) for i, c in enumerate(chunks)])
         settings = Settings(_env_file=None, min_evidence_score=0.0)
-        answerer = Answerer(retriever, llm, settings)
+        run.traces = []
+        answerer = Answerer(retriever, llm, settings, run.traces.append)
 
         async def collect():
             return [event async for event in answerer.answer(question, list(history))]
@@ -124,7 +125,7 @@ def test_no_history_means_no_rewrite(ask):
     metrics = only(ask(llm, question="What is Depends?"), "metrics")
     assert len(llm.requests) == 1
     assert ask.retriever.queries == ["What is Depends?"]
-    assert metrics["rewrite_ms"] is None
+    assert "rewrite" not in metrics["timings_ms"]
 
 
 HISTORY = (
@@ -140,7 +141,9 @@ def test_follow_up_is_rewritten_for_search_and_answer(ask):
     assert (rewrite.model, answer.model) == ("claude-haiku-5-5", "claude-sonnet-5-6")
     assert ask.retriever.queries == ["How do I test Depends?"]
     assert answer.messages[-1]["content"].endswith("Question: How do I test Depends?")
-    assert metrics["input_tokens"] == 200 and metrics["rewrite_ms"] is not None
+    assert metrics["input_tokens"] == 200 and "rewrite" in metrics["timings_ms"]
+    # 100 in, 10 out from each model: Haiku $0.10/$0.50, Sonnet $2/$10 per million.
+    assert metrics["cost_usd"] == pytest.approx((10 + 5 + 200 + 100) / 1e6)
 
 
 def test_old_citations_are_removed_from_history(ask):
@@ -187,6 +190,52 @@ def test_missing_key_never_falls_back_to_other_credentials(ask, monkeypatch):
 def test_metrics_name_the_model_that_answered(ask):
     assert only(ask(FakeLLM("Ok [c1]")), "metrics")["model"] == "claude-sonnet-5-6"
     assert only(ask(FakeLLM(), score=-9.0), "metrics")["model"] is None
+
+
+def test_every_request_is_traced_once_with_its_outcome(ask):
+    ask(FakeLLM("Yes [c2] [c9]."))
+    (trace,) = ask.traces
+    assert trace.status == "answered"
+    assert trace.cited_ids == [trace.retrieved_ids[1]]
+    assert {"generation", "first_token", "total"} <= set(trace.timings_ms)
+
+    ask(FakeLLM(), score=-9.0)
+    assert [t.status for t in ask.traces] == ["refused"]
+    assert ask.traces[0].cost_usd == 0
+    ask(FakeLLM(REFUSAL))
+    assert [t.status for t in ask.traces] == ["refused"]
+    ask(FakeLLM(LLMError("down")))
+    assert [t.status for t in ask.traces] == ["error"]
+    ask(FakeLLM(RuntimeError("bug")))
+    assert [t.status for t in ask.traces] == ["error"]
+
+
+def test_client_leaving_is_traced_and_stops_the_model(counter):
+    chunk = chunk_file(SourceFile("a.txt", "x"), "o/r", "a" * 40, 100, counter)[0]
+    closed = []
+
+    class EndlessLLM:
+        async def stream(self, request):
+            try:
+                while True:
+                    yield "word "
+            finally:
+                closed.append(True)
+
+    traces = []
+    retriever = FakeRetriever([ScoredChunk(chunk, 5.0)])
+    answerer = Answerer(retriever, EndlessLLM(), Settings(_env_file=None), traces.append)
+
+    async def leave_after_first_token():
+        events = answerer.answer("q", [])
+        async for event in events:
+            if event.name == "token":
+                break
+        await events.aclose()
+        return list(closed)
+
+    assert asyncio.run(leave_after_first_token()) == [True]
+    assert [(t.status, t.cost_usd) for t in traces] == [("cancelled", None)]
 
 
 # Prompt injection. The model may or may not obey a planted instruction; these tests cover what

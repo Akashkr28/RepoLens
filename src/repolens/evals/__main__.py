@@ -102,6 +102,7 @@ def run(args: argparse.Namespace, corpus: Corpus, settings: Settings) -> None:
         },
         "settings": {
             "candidates": settings.retrieval_candidates,
+            "rerank_candidates": settings.rerank_candidates,
             "top_k": settings.retrieval_top_k,
             "rrf_k": settings.rrf_k,
             "min_evidence_score": settings.min_evidence_score,

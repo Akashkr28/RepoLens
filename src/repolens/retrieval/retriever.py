@@ -1,11 +1,12 @@
 """The retrieval pipeline: dense and BM25 search, fusion, reranking."""
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from repolens.config import RetrievalMode
 from repolens.embedder import Embedder
 from repolens.models import ScoredChunk
+from repolens.observability.timing import timed
 from repolens.retrieval.bm25 import encode_query
 from repolens.retrieval.fusion import reciprocal_rank_fusion
 from repolens.retrieval.reranker import Reranker
@@ -21,6 +22,8 @@ class RetrievalResult:
     bm25: list[ScoredChunk] = field(default_factory=list)
     fused: list[ScoredChunk] = field(default_factory=list)
     reranked: list[ScoredChunk] = field(default_factory=list)
+    timings_ms: dict[str, float] = field(default_factory=dict)
+    cache_hit: bool = False
 
 
 class Retriever:
@@ -30,6 +33,7 @@ class Retriever:
         embedder: Embedder,
         reranker: Reranker | None = None,
         candidates: int = 30,
+        rerank_candidates: int = 30,
         rrf_k: int = 60,
     ):
         self._store = store
@@ -37,6 +41,10 @@ class Retriever:
         self._reranker = reranker
         self._candidates = candidates
         self._rrf_k = rrf_k
+        self._rerank_candidates = rerank_candidates
+        self.config_key = (
+            embedder.name, getattr(reranker, "name", None), candidates, rerank_candidates, rrf_k,
+        )  # fmt: skip
         self._pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="bm25")
 
     def search(
@@ -44,28 +52,39 @@ class Retriever:
     ) -> RetrievalResult:
         if not query.strip():
             raise ValueError("The query is empty")
+        timings: dict[str, float] = {}
+        with timed(timings, "retrieval"):
+            result = self._run(query, mode, timings)
+        ranked = result.reranked or result.fused or result.dense or result.bm25
+        return replace(result, hits=ranked[:top_k])
+
+    def _run(self, query: str, mode: RetrievalMode, timings: dict[str, float]) -> RetrievalResult:
+        """Run the stages of the mode. `hits` is filled in by the caller."""
         if mode is RetrievalMode.DENSE:
-            dense = self._search_dense(query)
-            return RetrievalResult(hits=dense[:top_k], dense=dense)
+            return RetrievalResult([], dense=self._search_dense(query, timings), timings_ms=timings)
         if mode is RetrievalMode.BM25:
-            bm25 = self._search_bm25(query)
-            return RetrievalResult(hits=bm25[:top_k], bm25=bm25)
+            return RetrievalResult([], bm25=self._search_bm25(query, timings), timings_ms=timings)
 
-        bm25_future = self._pool.submit(self._search_bm25, query)
-        dense = self._search_dense(query)
+        bm25_future = self._pool.submit(self._search_bm25, query, timings)
+        dense = self._search_dense(query, timings)
         bm25 = bm25_future.result()
-        fused = self._fuse(dense, bm25)
-        if mode is RetrievalMode.HYBRID:
-            return RetrievalResult(hits=fused[:top_k], dense=dense, bm25=bm25, fused=fused)
+        with timed(timings, "fusion"):
+            fused = self._fuse(dense, bm25)
+        reranked = []
+        if mode is RetrievalMode.HYBRID_RERANK:
+            with timed(timings, "rerank"):
+                reranked = self._rerank(query, fused[: self._rerank_candidates])
+        return RetrievalResult([], dense, bm25, fused, reranked, timings)
 
-        reranked = self._rerank(query, fused)
-        return RetrievalResult(reranked[:top_k], dense, bm25, fused, reranked)
+    def _search_dense(self, query: str, timings: dict[str, float]) -> list[ScoredChunk]:
+        with timed(timings, "embed"):
+            vector = self._embedder.embed_query(query)
+        with timed(timings, "dense"):
+            return self._store.search_dense(vector, self._candidates)
 
-    def _search_dense(self, query: str) -> list[ScoredChunk]:
-        return self._store.search_dense(self._embedder.embed_query(query), self._candidates)
-
-    def _search_bm25(self, query: str) -> list[ScoredChunk]:
-        return self._store.search_bm25(encode_query(query), self._candidates)
+    def _search_bm25(self, query: str, timings: dict[str, float]) -> list[ScoredChunk]:
+        with timed(timings, "bm25"):
+            return self._store.search_bm25(encode_query(query), self._candidates)
 
     def _fuse(self, dense: list[ScoredChunk], bm25: list[ScoredChunk]) -> list[ScoredChunk]:
         chunks = {hit.chunk.id: hit.chunk for hit in [*dense, *bm25]}

@@ -3,9 +3,9 @@
 import asyncio
 import logging
 import time
-import uuid
-from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
+from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -21,6 +21,9 @@ from repolens.answer.prompt import (
 )
 from repolens.config import Settings
 from repolens.models import Chunk
+from repolens.observability.timing import elapsed_ms, timed
+from repolens.observability.trace import Trace
+from repolens.retrieval.cache import CachedRetriever
 from repolens.retrieval.retriever import RetrievalResult, Retriever
 
 logger = logging.getLogger(__name__)
@@ -41,65 +44,58 @@ class Event:
     data: dict[str, Any]
 
 
-@dataclass
-class Metrics:
-    request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
-    search_query: str = ""
-    rewrite_ms: float | None = None
-    retrieval_ms: float | None = None
-    first_token_ms: float | None = None
-    total_ms: float | None = None
-    input_tokens: int = 0
-    output_tokens: int = 0
-    evidence_score: float | None = None
-    model: str | None = None
-    stop_reason: str | None = None
-    dropped_citations: list[str] = field(default_factory=list)
-
-    def add_usage(self, end: LLMEnd) -> None:
-        self.input_tokens += end.input_tokens
-        self.output_tokens += end.output_tokens
-
-
 class Answerer:
-    def __init__(self, retriever: Retriever, llm: LLM, settings: Settings):
+    def __init__(
+        self,
+        retriever: Retriever | CachedRetriever,
+        llm: LLM,
+        settings: Settings,
+        on_trace: Callable[[Trace], None] = lambda trace: None,
+    ):
         self._retriever = retriever
         self._llm = llm
         self._settings = settings
+        self._on_trace = on_trace
 
     async def answer(self, question: str, history: list[Message]) -> AsyncIterator[Event]:
         """Yield events. Always ends with "metrics", or with "error" if something failed."""
         started = time.perf_counter()
-        metrics = Metrics()
+        trace = Trace(mode=self._settings.retrieval_mode.value)
         try:
-            async for event in self._run(question, history, metrics, started):
-                yield event
+            # aclosing() stops the model call at once if the client goes away.
+            async with aclosing(self._run(question, history, trace, started)) as events:
+                async for event in events:
+                    yield event
+            trace.timings_ms["total"] = elapsed_ms(started)
+            yield Event("metrics", asdict(trace))
         except LLMError as error:
-            logger.warning("request %s: %s", metrics.request_id, error, exc_info=True)
-            yield Event("error", {"message": str(error), "request_id": metrics.request_id})
-            return
+            trace.status = "error"
+            logger.warning("request %s: %s", trace.request_id, error, exc_info=True)
+            yield Event("error", {"message": str(error), "request_id": trace.request_id})
         except Exception:
-            logger.exception("request %s failed", metrics.request_id)
+            trace.status = "error"
+            logger.exception("request %s failed", trace.request_id)
             message = "Something went wrong while answering."
-            yield Event("error", {"message": message, "request_id": metrics.request_id})
-            return
-        metrics.total_ms = _elapsed_ms(started)
-        yield Event("metrics", vars(metrics))
+            yield Event("error", {"message": message, "request_id": trace.request_id})
+        finally:
+            trace.timings_ms.setdefault("total", elapsed_ms(started))
+            if "generation" in trace.timings_ms and trace.stop_reason is None:
+                # Cut off before the token counts arrived. The provider may still charge for it.
+                trace.cost_usd = None
+            self._on_trace(trace)
 
     async def _run(
-        self, question: str, history: list[Message], metrics: Metrics, started: float
+        self, question: str, history: list[Message], trace: Trace, started: float
     ) -> AsyncIterator[Event]:
         history = _recent(history)
         query = question
         if history:
             yield Event("status", {"stage": "rewriting"})
-            rewrite_started = time.perf_counter()
-            query = await self._rewrite(question, history, metrics)
-            metrics.rewrite_ms = _elapsed_ms(rewrite_started)
-        metrics.search_query = query
+            with timed(trace.timings_ms, "rewrite"):
+                query = await self._rewrite(question, history, trace)
+        trace.search_query = query
 
         yield Event("status", {"stage": "retrieving"})
-        retrieval_started = time.perf_counter()
         # Embedding and reranking block, so they run on a thread to keep the server responsive.
         result = await asyncio.to_thread(
             self._retriever.search,
@@ -107,49 +103,58 @@ class Answerer:
             self._settings.retrieval_mode,
             self._settings.retrieval_top_k,
         )
-        metrics.retrieval_ms = _elapsed_ms(retrieval_started)
-        metrics.evidence_score = evidence_score(result)
+        trace.timings_ms |= result.timings_ms
+        trace.cache_hit = result.cache_hit
+        trace.retrieved_ids = [hit.chunk.id for hit in result.hits]
+        trace.evidence_score = evidence_score(result)
 
         if is_weak(result, self._settings.min_evidence_score):
+            trace.status = "refused"
             yield Event("token", {"text": REFUSAL})
             yield _refusal("weak_evidence", result)
             return
 
         yield Event("status", {"stage": "generating"})
-        metrics.model = self._settings.active_answer_model
+        trace.model = self._settings.active_answer_model
         sources = source_ids([hit.chunk for hit in result.hits])
         citations = CitationFilter(set(sources))
         answer = ""
-        async for item in self._llm.stream(self._answer_request(query, history, sources)):
-            if isinstance(item, LLMEnd):
-                metrics.add_usage(item)
-                metrics.stop_reason = item.stop_reason
-                text = citations.finish()
-            else:
-                text = citations.feed(item)
-            if text:
-                metrics.first_token_ms = metrics.first_token_ms or _elapsed_ms(started)
-                answer += text
-                yield Event("token", {"text": text})
+        request = self._answer_request(query, history, sources)
+        with timed(trace.timings_ms, "generation"):
+            async with aclosing(self._llm.stream(request)) as stream:
+                async for item in stream:
+                    if isinstance(item, LLMEnd):
+                        trace.add_usage(request.model, item, self._settings.model_prices)
+                        trace.stop_reason = item.stop_reason
+                        text = citations.finish()
+                    else:
+                        text = citations.feed(item)
+                    if text:
+                        trace.timings_ms.setdefault("first_token", elapsed_ms(started))
+                        answer += text
+                        yield Event("token", {"text": text})
 
-        if metrics.stop_reason == "refusal":
+        if trace.stop_reason == "refusal":
             raise LLMError("The model declined to answer this question.")
         if citations.invalid:
-            metrics.dropped_citations = citations.invalid
+            trace.dropped_citations = citations.invalid
             logger.warning(
                 "request %s: dropped citations of unknown sources %s",
-                metrics.request_id,
+                trace.request_id,
                 citations.invalid,
             )
         if _says_not_found(answer):
+            trace.status = "refused"
             yield _refusal("not_in_sources", result)
             return
+        trace.status = "answered"
+        trace.cited_ids = [sources[id_].id for id_ in citations.cited]
         yield Event(
             "citations",
             {"citations": [_describe(id_, sources[id_]) for id_ in citations.cited]},
         )
 
-    async def _rewrite(self, question: str, history: list[Message], metrics: Metrics) -> str:
+    async def _rewrite(self, question: str, history: list[Message], trace: Trace) -> str:
         """Make a follow-up question standalone. On failure, search with the original."""
         turns = "\n\n".join(f"{m.role}: {strip_markers(m.content)}" for m in history)
         request = LLMRequest(
@@ -167,12 +172,12 @@ class Answerer:
         try:
             text, end = await complete(self._llm, request)
         except LLMError as error:
-            logger.warning("request %s: rewrite failed: %s", metrics.request_id, error)
+            logger.warning("request %s: rewrite failed: %s", trace.request_id, error)
             return question
-        metrics.add_usage(end)
+        trace.add_usage(request.model, end, self._settings.model_prices)
         rewritten = text.strip()
         if end.stop_reason != "end_turn" or not 0 < len(rewritten) <= MAX_QUESTION_CHARS:
-            logger.warning("request %s: rewrite was unusable", metrics.request_id)
+            logger.warning("request %s: rewrite was unusable", trace.request_id)
             return question
         return rewritten
 
@@ -238,7 +243,3 @@ def _describe(id_: str, chunk: Chunk) -> dict[str, Any]:
         "url": permalink(chunk),
         "text": chunk.text,
     }
-
-
-def _elapsed_ms(started: float) -> float:
-    return round((time.perf_counter() - started) * 1000, 1)

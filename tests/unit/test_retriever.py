@@ -114,3 +114,10 @@ def test_blank_query_is_rejected(parts):
 def test_rerank_mode_without_a_reranker(parts, embedder):
     with pytest.raises(ValueError, match="needs a reranker"):
         Retriever(parts[0], embedder).search("q")
+
+
+def test_rerank_candidates_limits_the_expensive_step(parts, embedder):
+    store, reranker, _ = parts
+    result = Retriever(store, embedder, reranker, rerank_candidates=10).search("q", top_k=10)
+    assert len(reranker.texts) == 10
+    assert set(paths(result.hits)) == set(paths(result.fused[:10]))

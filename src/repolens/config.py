@@ -16,6 +16,23 @@ class RetrievalMode(StrEnum):
     HYBRID_RERANK = "hybrid_rerank"
 
 
+class Price(BaseModel):
+    """USD per million tokens."""
+
+    input: float
+    output: float
+
+
+# List prices on 2026-12-28 from platform.claude.com and aistudio.google.com. Gemini's free tier
+# costs nothing, so for it these show what the same traffic would cost when paid.
+DEFAULT_PRICES = {
+    "claude-sonnet-5-6": Price(input=2.00, output=10.00),
+    "claude-haiku-5-5": Price(input=0.10, output=0.50),
+    "gemini-3.5-flash-lite": Price(input=0.30, output=2.50),
+    "gemini-3.1-flash-lite": Price(input=0.25, output=1.50),
+}
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="REPOLENS_", env_file=".env", extra="ignore")
 
@@ -28,10 +45,14 @@ class Settings(BaseSettings):
 
     retrieval_mode: RetrievalMode = RetrievalMode.HYBRID_RERANK
     retrieval_candidates: int = Field(default=30, ge=1, le=100)
+    # How many of the fused results the reranker reads. Its time grows in step with this.
+    rerank_candidates: int = Field(default=30, ge=10, le=100)
     retrieval_top_k: int = Field(default=6, ge=1, le=30)
     rrf_k: int = Field(default=60, ge=1)
     rerank_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     rerank_revision: str = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
+    # Entries per cache. A retrieval result holds the text of up to 100 chunks.
+    cache_size: int = Field(default=500, ge=1)
 
     # Claude is the default. Gemini is for development; don't mix the two in one eval.
     llm_provider: Literal["anthropic", "gemini"] = "anthropic"
@@ -53,6 +74,7 @@ class Settings(BaseSettings):
     gemini_judge_model: str = "gemini-3.8-flash"
     eval_requests_per_minute: float = Field(default=10, gt=0)
 
+    model_prices: dict[str, Price] = DEFAULT_PRICES
     # Below this reranker score, the question is refused without calling the model.
     # Provisional: to be tuned on the Phase 4 development set with evals/tune_threshold.py.
     min_evidence_score: float = -3.0

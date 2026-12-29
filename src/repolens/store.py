@@ -2,6 +2,7 @@
 
 from itertools import batched
 
+import httpx
 from qdrant_client import QdrantClient, models
 
 from repolens.models import Chunk, ScoredChunk
@@ -14,6 +15,17 @@ WRITE_BATCH = 256
 
 class ModelMismatchError(RuntimeError):
     pass
+
+
+def connect(url: str) -> QdrantClient:
+    """Open a client that reuses connections.
+
+    For localhost the client library turns reuse off. Every search then opens a connection, and
+    with many at once some fail with "Bad file descriptor" or time out. Idle connections are
+    dropped after 2 seconds, before the server closes them.
+    """
+    limits = httpx.Limits(max_connections=100, max_keepalive_connections=32, keepalive_expiry=2)
+    return QdrantClient(url=url, timeout=60, limits=limits)
 
 
 def collection_name(repo: str) -> str:
@@ -54,6 +66,10 @@ class ChunkStore:
 
     def metadata(self) -> dict:
         return self._client.get_collection(self._collection).config.metadata or {}
+
+    def index_version(self) -> str | None:
+        """Identifies the indexed content. None while a sync is changing it."""
+        return self.metadata().get("index_version") or None
 
     def save_metadata(self, values: dict) -> None:
         """Merge values into the collection's metadata."""

@@ -5,15 +5,13 @@ import sys
 import time
 from pathlib import Path
 
-from qdrant_client import QdrantClient
-
 from repolens.config import Corpus, RetrievalMode, Settings, load_corpus
 from repolens.embedder import BgeEmbedder
 from repolens.ingest.clone import GitError, fetch_commit, parse_github_url, resolve_ref
 from repolens.ingest.pipeline import chunk_files, load_files
 from repolens.ingest.sync import sync_chunks
 from repolens.retrieval.build import build_retriever
-from repolens.store import ChunkStore, ModelMismatchError, collection_name
+from repolens.store import ChunkStore, ModelMismatchError, collection_name, connect
 
 
 def ingest(corpus: Corpus, settings: Settings, rebuild: bool) -> None:
@@ -35,7 +33,7 @@ def ingest(corpus: Corpus, settings: Settings, rebuild: bool) -> None:
     chunks = chunk_files(loaded.files, repo, sha, settings.max_chunk_tokens, counter)
     print(f"Chunks: {len(chunks)}")
 
-    store = ChunkStore(QdrantClient(url=settings.qdrant_url, timeout=60), collection_name(repo))
+    store = ChunkStore(connect(settings.qdrant_url), collection_name(repo))
     store.prepare(embedder.name, embedder.dimension, rebuild)
     result = sync_chunks(
         chunks, store, embedder, lambda done, total: print(f"  embedded {done}/{total}")

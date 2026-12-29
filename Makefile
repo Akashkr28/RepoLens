@@ -1,4 +1,4 @@
-.PHONY: up lint test test-integration test-live ingest serve review eval eval-test eval-retrieval gate baseline
+.PHONY: up lint test test-integration test-live ingest serve review eval eval-test eval-retrieval gate baseline bench bench-llm
 
 up:
 	docker compose up -d --wait
@@ -44,3 +44,11 @@ gate:
 
 baseline:
 	uv run python -m repolens.evals gate --update
+
+# Retrieval latency at concurrency 1, 5 and 10. Free.
+bench: up
+	uv run python -m repolens.bench
+
+# The same with real answers. Prints the estimated cost and asks before it starts.
+bench-llm: up
+	uv run python -m repolens.bench --llm
