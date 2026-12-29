@@ -303,3 +303,42 @@ Each entry gives the choice, the alternative and the trade-off.
 - **Alternative:** a load generator against the HTTP server.
 - **Trade-off:** leaves out HTTP overhead. Retrieval can be measured for free, and caches can be
   cleared between rounds. The report is marked as not quotable if the machine was already busy.
+
+## Phase 6: Web interface
+
+### 47. Read the event stream by hand
+- **Choice:** `fetch` plus a small parser of our own for server-sent events.
+- **Alternative:** the browser's `EventSource`.
+- **Trade-off:** about 40 lines to test. `EventSource` can only send GET requests, and the question
+  and history belong in a POST body, not in a URL that ends up in logs.
+
+### 48. Model output is never trusted in the page
+- **Choice:** answers are shown as Markdown without images, links or HTML. Only citations that the
+  server has checked become clickable.
+- **Alternative:** render everything the model writes.
+- **Trade-off:** a useful link in an answer isn't clickable. Otherwise a planted instruction could
+  make the model write an image address that leaks data as soon as the browser loads it.
+
+### 49. Source files are read from git, at the indexed commit
+- **Choice:** the side panel loads the file from the local bare clone and marks the cited lines.
+- **Alternative:** show only the stored chunk, or fetch the file from GitHub.
+- **Trade-off:** the server needs the clone. If it is missing, the panel shows the stored chunk. Paths
+  are looked up inside the commit, so they can't reach other files on the server.
+
+### 50. No router, state library or chart library
+- **Choice:** three screens switched by the URL hash, React state, and a chart drawn as SVG.
+- **Alternative:** the usual libraries for each.
+- **Trade-off:** more of our own code as the app grows. For now there are three runtime
+  dependencies, and every part can be explained.
+
+### 51. Latency chart on a log scale, with the numbers beside it
+- **Choice:** dots for p50, p95 and p99 on a logarithmic axis, in a table that also prints the values.
+- **Alternative:** bars on a linear axis.
+- **Trade-off:** distances on a log axis are easy to misread. But stages range from under 1 ms to
+  many seconds, and on a linear axis most of them would be invisible.
+
+### 52. Vite 6 and port 8010
+- **Choice:** Vite 6 with Vitest 4 and happy-dom. The API moved from port 8000 to 8010.
+- **Alternative:** the newest Vite, which needs Node 22.12 or later.
+- **Trade-off:** one major version behind. It runs on the installed Node 22.11 and has no known
+  vulnerabilities. Port 8000 is a common default and was already taken on the development machine.

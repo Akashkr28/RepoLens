@@ -1,4 +1,4 @@
-.PHONY: up lint test test-integration test-live ingest serve review eval eval-test eval-retrieval gate baseline bench bench-llm
+.PHONY: up lint test test-integration test-live ingest serve review eval eval-test eval-retrieval gate baseline bench bench-llm web test-web
 
 up:
 	docker compose up -d --wait
@@ -21,7 +21,7 @@ ingest: up
 	uv run repolens ingest --corpus corpora/fastapi.toml
 
 serve: up
-	uv run uvicorn --factory repolens.api.app:create_app --port 8000
+	uv run uvicorn --factory repolens.api.app:create_app --port 8010
 
 # Verify the golden questions by hand
 review:
@@ -52,3 +52,12 @@ bench: up
 # The same with real answers. Prints the estimated cost and asks before it starts.
 bench-llm: up
 	uv run python -m repolens.bench --llm
+
+# The web interface, at http://localhost:5173. Needs `make serve` in another terminal.
+web:
+	npm --prefix frontend install
+	npm --prefix frontend run dev
+
+test-web:
+	npm --prefix frontend run check
+	npm --prefix frontend test
